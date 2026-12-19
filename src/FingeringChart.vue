@@ -9,6 +9,7 @@ import { useMicrophonePitch } from './useMicrophonePitch'
 const emit = defineEmits<{ change: [] }>()
 const raga = ref<RagaId>('all')
 const includeUpperSa = ref(false)
+const showDetails = ref(false)
 const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value))
 const sa = noteAt(myFlute.tonic, myFlute.octave, 0)
 watch([raga, includeUpperSa], () => emit('change'))
@@ -22,16 +23,16 @@ const feedback = computed(() => {
   if (state.value === 'error') return message.value
   if (state.value === 'requesting') return 'Waiting for microphone permission…'
   if (state.value !== 'listening') return 'Start the microphone, then play a steady note.'
-  if (!reading.value) return 'Listening — play one clear note.'
+  if (!reading.value) return 'Play one steady note. Reference sounds paused.'
   if (reading.value.status === 'outside-scale') return 'This note is outside the selected raga.'
   if (reading.value.status === 'outside-register') return 'This note is outside the chart’s octave.'
   if (reading.value.status === 'upper-hidden') return 'Upper Sa detected. Turn on Include upper Sa to highlight its card.'
-  return 'The matching fingering card is highlighted.'
+  return 'Matching fingering highlighted.'
 })
 </script>
 
 <template>
-  <section class="chart-section">
+  <section class="chart-section" :class="{ expanded: showDetails }">
     <div class="chart-controls">
       <div class="scale-control">
         <label for="raga-choice">Practice scale</label>
@@ -40,7 +41,8 @@ const feedback = computed(() => {
         </select>
       </div>
       <div class="sa-reference"><span>My flute · middle Sa</span><strong>{{ sa.name }} <span>· {{ sa.frequency.toFixed(2) }} Hz</span></strong></div>
-      <label class="upper-toggle"><input v-model="includeUpperSa" type="checkbox" /> Include upper Sa (F6)</label>
+      <label class="upper-toggle"><input v-model="includeUpperSa" type="checkbox" /> Upper Sa (F6)</label>
+      <label class="upper-toggle"><input v-model="showDetails" type="checkbox" /> Show details</label>
     </div>
     <div class="live-practice" :class="{ 'live-active': state === 'listening' }">
       <div class="live-heading">
@@ -54,7 +56,7 @@ const feedback = computed(() => {
         <div v-if="reading" class="live-tuning" :class="{ 'good-tuning': reading.inTune }"><strong>{{ reading.tuning }}</strong><span>{{ centsLabel }}</span></div>
       </div>
       <p class="live-feedback" :class="{ 'live-error': state === 'error', 'live-warning': reading && reading.status !== 'matched' }" role="status">{{ feedback }}</p>
-      <p v-if="micActive" class="live-hint">Reference playback is paused while the microphone is active.</p>
+
     </div>
     <div class="chart-guide">
       <div class="legend">
@@ -62,14 +64,14 @@ const feedback = computed(() => {
         <span><i class="legend-hole partial"></i> Partly covered</span>
         <span><i class="legend-hole"></i> Open</span>
       </div>
-      <span class="count" aria-live="polite">{{ cards.length }} notes</span>
+      <span class="tolerance">±{{ practiceToleranceCents }} cents = in tune</span><span class="count" aria-live="polite">{{ cards.length }} notes</span>
     </div>
-    <p class="fine chart-instructions">Holes 1–8 are counted from the mouth hole. The reference patterns below suit a typical eight-hole venu; adjust partial closures and airflow to match your actual flute. The active card shows your tuning error in cents (±{{ practiceToleranceCents }} cents is in tune).</p>
+    <p v-if="showDetails" class="fine chart-instructions">Holes 1–8 are counted from the mouth hole. These are reference patterns to verify on your flute; adjust partial closures and airflow.</p>
     <div class="fingering-grid">
       <article v-for="card in cards" :key="card.offset" class="finger-card" :class="{ reported: card.reported, detected: activeOffset === card.offset, accurate: activeOffset === card.offset && reading?.inTune, offpitch: activeOffset === card.offset && !reading?.inTune }">
         <div class="note-heading">
           <div><h2>{{ card.symbols.join(' / ') }}</h2><span>{{ card.name }} · {{ card.frequency.toFixed(2) }} Hz</span></div>
-          <ToneButton :pitch="card" :disabled="micActive" />
+          <ToneButton :pitch="card" :compact="!showDetails" :disabled="micActive" />
         </div>
         <div class="finger-diagram" role="img" :aria-label="describeFingering(card.holes)">
           <div class="hole-labels" aria-hidden="true"><span>Blow</span><span v-for="hole in 8" :key="hole">{{ hole }}</span></div>
@@ -78,13 +80,13 @@ const feedback = computed(() => {
             <span v-for="(state, index) in card.holes" :key="index" class="finger-hole" :class="state"></span>
           </div>
         </div>
-        <p class="finger-instruction">{{ describeFingering(card.holes) }}</p>
+        <p v-if="showDetails" class="finger-instruction">{{ describeFingering(card.holes) }}</p>
         <div class="card-meter">
-          <div class="meter-readout"><span v-if="activeOffset === card.offset" class="card-tuning">{{ reading?.tuning }} · {{ reading?.frequency.toFixed(2) }} Hz</span><span v-else>Pitch accuracy</span><strong v-if="activeOffset === card.offset">{{ centsLabel }}</strong><span v-else>—</span></div>
+          <div class="meter-readout"><span v-if="activeOffset === card.offset" class="card-tuning">{{ reading?.tuning }}</span><span v-else>{{ card.air === 'Normal' ? 'Normal air' : 'Faster air' }}</span><strong v-if="activeOffset === card.offset">{{ centsLabel }}</strong><span v-else>—</span></div>
           <div class="meter-track" aria-hidden="true"><span class="meter-zero"></span><span v-if="activeOffset === card.offset" class="meter-needle" :style="{left: markerLeft + '%'}"></span></div>
           <div class="meter-labels"><span>Flat</span><span>0</span><span>Sharp</span></div>
         </div>
-        <div class="card-footer">
+        <div v-if="showDetails" class="card-footer">
           <span class="air-label">{{ card.air === 'Normal' ? 'Normal airflow' : 'Try faster airflow' }}</span>
           <span v-if="card.reported" class="reported-label">Reported fingering</span>
           <span v-else class="verify-label">Verify on my flute</span>
@@ -160,4 +162,73 @@ const feedback = computed(() => {
 .fingering-sources p,.fingering-sources li{font-size:13px;line-height:1.65}
 @media(max-width:1120px){.fingering-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.finger-hole,.mouth-hole{width:13px}}
 @media(max-width:520px){.fingering-grid{grid-template-columns:1fr}.chart-controls{padding:13px;gap:12px}.scale-control{max-width:none}.finger-card{padding:14px}.finger-hole,.mouth-hole{width:15px}.hole-labels{font-size:11px}}
+
+.chart-section { margin-bottom: 12px; }
+.chart-controls { padding: 7px 10px; gap: 8px 16px; }
+.scale-control { display: flex; align-items: center; flex: 1 1 225px; max-width: 340px; gap: 8px; }
+.scale-control label { white-space: nowrap; }
+.scale-control select { padding: 6px 8px; }
+.sa-reference { display: flex; flex-wrap: wrap; align-items: center; flex: 1 1 135px; gap: 5px; }
+.sa-reference strong { font-size: 14px; }
+.sa-reference>span { font-size: 11px; }
+.upper-toggle { font-size: 12px; gap: 5px; white-space: nowrap; }
+.live-practice { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; column-gap: 12px; row-gap: 3px; margin-top: 8px; padding: 8px 12px; }
+.live-heading { display: contents; }
+.live-title { grid-column: 1; grid-row: 1; flex-wrap: wrap; gap: 5px; max-width: 115px; }
+.live-heading .practice-mic { grid-column: 3; grid-row: 1; padding: 8px 12px; white-space: nowrap; }
+.live-reading { grid-column: 2; grid-row: 1; margin: 0; gap: 10px; min-width: 0; }
+.live-note { font-size: 28px; min-width: 43px; white-space: nowrap; }
+.live-values { gap: 2px; font-size: 11px; }
+.live-values span:first-child { font-size: 13px; }
+.live-tuning { gap: 2px; font-size: 11px; }
+.live-tuning strong { font-size: 13px; }
+.live-feedback { grid-column: 1/-1; font-size: 11px; margin: 0; }
+.chart-guide { margin: 8px 0; gap: 6px; }
+.chart-guide .legend { gap: 12px; }
+.tolerance { font-size: 11px; color: var(--muted); }
+.count { margin-left: auto; }
+.fingering-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
+.finger-card { padding: 8px 9px; gap: 5px; }
+.note-heading h2 { font-size: 21px; line-height: 1.15; margin: 0 0 1px; }
+.note-heading>div>span { font-size: 11px; white-space: nowrap; }
+.hole-labels { font-size: 9px; margin-bottom: 2px; }
+.flute-track { min-height: 27px; padding: 0 4px; }
+.finger-hole,.mouth-hole { width: min(12px,100%); }
+.card-meter { gap: 4px; margin: 0; }
+.meter-track { height: 7px; }
+.meter-readout,.meter-labels { font-size: 10px; line-height: 1.15; }
+.fingering-sources { margin-top: 11px; }
+.expanded .fingering-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.expanded .finger-card { padding: 15px; gap: 12px; }
+.expanded .flute-track { min-height: 35px; }
+.expanded .finger-hole,.expanded .mouth-hole { width: 13px; }
+@media(min-width: 1000px) and (max-height: 740px) {
+  .finger-card { padding: 6px 8px; gap: 4px; }
+  .note-heading h2 { font-size: 19px; }
+  .flute-track { min-height: 25px; }
+  .meter-labels { display: none; }
+  .expanded .meter-labels { display: flex; }
+}
+@media(max-width: 1000px) {
+  .fingering-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .expanded .fingering-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media(max-width: 700px) {
+  .fingering-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .live-practice { grid-template-columns: minmax(0,1fr) auto; }
+  .live-title { grid-row: 1; grid-column: 1; max-width: none; }
+  .live-heading .practice-mic { grid-row: 1; grid-column: 2; }
+  .live-reading { grid-row: 2; grid-column: 1/-1; }
+  .live-feedback { grid-row: 3; }
+  .scale-control { max-width: none; }
+  .scale-control select { min-width: 0; }
+}
+@media(max-width: 400px) {
+  .expanded .fingering-grid { grid-template-columns: 1fr; }
+  .note-heading h2 { font-size: 19px; }
+  .note-heading>div>span { font-size: 10px; }
+  .hole-labels { font-size: 8px; }
+  .finger-card { padding: 7px; }
+  .finger-hole,.mouth-hole { width: min(10px,100%); }
+}
 </style>

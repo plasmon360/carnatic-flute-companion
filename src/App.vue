@@ -129,11 +129,11 @@ watch([tonic, octave, activeLesson], stopTone)
       </nav>
       <div class="next-lesson"><span class="nav-label">Next module</span><p>Ragas and scale comparison</p><small>Coming later</small></div>
     </aside>
-    <main id="main" tabindex="-1">
+    <main id="main" tabindex="-1" :class="{ 'chart-page': activeLesson === 'fingering-chart' }">
       <section class="intro">
-        <p class="eyebrow">Swara fundamentals · {{ lessonIndex + 1 }} of {{ lessons.length }}</p>
+        <p v-if="activeLesson !== 'fingering-chart'" class="eyebrow">Swara fundamentals · {{ lessonIndex + 1 }} of {{ lessons.length }}</p>
         <h1 id="lesson-title" tabindex="-1">{{ currentLesson.title }}</h1>
-        <p class="lead">{{ currentLesson.intro }}</p>
+        <p v-if="activeLesson !== 'fingering-chart'" class="lead">{{ currentLesson.intro }}</p>
       </section>
       <div v-if="activeLesson !== 'pitch-detector'" class="audio-controls" aria-label="Reference sound settings">
         <div class="audio-settings">
@@ -141,7 +141,7 @@ watch([tonic, octave, activeLesson], stopTone)
           <label class="volume-setting">Volume <input v-model.number="volume" type="range" min="0" max="100" step="5" :aria-valuetext="volume + '%'" aria-label="Reference volume"></label>
         </div>
         <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
-        <p v-else class="audio-hint">Use the play buttons beside notes to hear them.</p>
+        <p v-else-if="activeLesson !== 'fingering-chart'" class="audio-hint">Use the play buttons beside notes to hear them.</p>
       </div>
       <p v-if="audioError && activeLesson !== 'pitch-detector'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
@@ -391,5 +391,20 @@ footer summary { cursor: pointer; font-size: 14px; color: var(--muted); }
   .audio-controls { padding: 9px 10px; gap: 6px; }
   .audio-settings { gap: 9px; }
   .volume-setting input { width: 65px; }
+}
+
+.chart-page { max-width: none; align-self: start; margin: 0 auto; padding: 16px 24px 36px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 12px; }
+.chart-page > * { grid-column: 1/-1; }
+.chart-page > .intro { grid-column: 1; margin: 0 0 12px; }
+.chart-page .intro h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.8px; margin: 0; }
+.chart-page > .audio-controls { grid-column: 2; justify-content: flex-end; border: 0; padding: 0; margin: 0 0 12px; gap: 8px; background: transparent; }
+.chart-page .audio-settings { gap: 10px; }
+.chart-page .audio-settings select { padding: 4px 6px; }
+.chart-page .volume-setting input { width: 65px; }
+.chart-page .lesson-pagination { margin: 14px 0; }
+@media (max-width: 900px) {
+  .chart-page { padding: 14px 16px 30px; grid-template-columns: 1fr; }
+  .chart-page > .intro, .chart-page > .audio-controls { grid-column: 1; }
+  .chart-page > .audio-controls { justify-content: flex-start; }
 }
 </style>
