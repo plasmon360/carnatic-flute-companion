@@ -56,9 +56,9 @@ test('cents are signed and nearest reference is correctly chosen', () => {
   assert.equal(describePitch(0, 5, 4), null)
 })
 
-function harmonicSignal(frequency: number, sampleRate: number, fundamental: number, second: number, third = 0, noise = 0) {
-  let seed = 739391
-  return Float32Array.from({ length: 4096 }, (_, i) => {
+function harmonicSignal(frequency: number, sampleRate: number, fundamental: number, second: number, third = 0, noise = 0, length = 4096, initialSeed = 739391) {
+  let seed = initialSeed
+  return Float32Array.from({ length }, (_, i) => {
     const phase = 2 * Math.PI * frequency * i / sampleRate
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return fundamental * Math.sin(phase) + second * Math.sin(2 * phase + 0.4) + third * Math.sin(3 * phase + 0.8) + noise * (seed / 4294967296 - 0.5)
@@ -87,6 +87,28 @@ test('a genuine high note stays high when there is no evidence of a lower fundam
         const result = detectPitch(signal, rate)
         assert.ok(result)
         assert.ok(Math.abs(1200 * Math.log2(result.frequency / freq)) < 6, `expected ${freq}, got ${result.frequency}`)
+      }
+    }
+  }
+})
+
+test('weak fundamentals with breath noise are found using the longer microphone window', () => {
+  for (const rate of [44100, 48000]) {
+    for (const seed of [13, 217, 98765]) {
+      const result = detectPitch(harmonicSignal(349.228, rate, 0.0015, 0.25, 0, 0.006, 8192, seed), rate)
+      assert.ok(result)
+      assert.ok(Math.abs(1200 * Math.log2(result.frequency / 349.228)) < 6, `weak fundamental: got ${result.frequency}`)
+    }
+  }
+})
+
+test('no false octave shift for noisy genuine high notes with longer windows', () => {
+  for (const rate of [44100, 48000]) {
+    for (const freq of [349.228, 698.456, 783.991, 1396.91]) {
+      for (const noise of [0, 0.008, 0.04]) {
+        const result = detectPitch(harmonicSignal(freq, rate, 0.18, 0.07, 0.03, noise, 8192), rate)
+        assert.ok(result)
+        assert.ok(Math.abs(1200 * Math.log2(result.frequency / freq)) < 6, `genuine note: expected ${freq}, got ${result.frequency}`)
       }
     }
   }

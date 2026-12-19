@@ -64,8 +64,9 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
   }
   if (best >= maxLag || normalized[best] >= threshold) return null
   // A strong second harmonic can produce an early minimum at half the true period.
-  // Only choose the longer period when it fits better AND odd harmonics of the
-  // lower candidate are present. Pure high notes must not be shifted down.
+  // A weak fundamental may barely change the periodicity score (especially
+  // with breath noise); require a coherent odd harmonic above the spectral
+  // noise floor, plus a plausible longer period. Never blindly halve the pitch.
   const doubled = 2 * refinedLag(difference, best)
   if (doubled < maxLag) {
     const radius = Math.max(2, Math.ceil(doubled * 0.025))
@@ -74,9 +75,9 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
     for (let lag = candidate + 1; lag <= end; lag++) {
       if (normalized[lag] < normalized[candidate]) candidate = lag
     }
-    const improvement = normalized[best] - normalized[candidate]
-    if (improvement > Math.max(0.0001, 0.07 * normalized[best])) {
-      const lower = sampleRate / refinedLag(difference, candidate)
+    if (normalized[candidate] <= normalized[best] + 0.004) {
+      // The dominant harmonic gives a more precise frequency for probing weak peaks.
+      const lower = sampleRate / doubled
       const binOffset = 3 * sampleRate / samples.length
       const oddEvidence = [1, 3, 5].some(harmonic => {
         const f = harmonic * lower
@@ -86,7 +87,7 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
           spectralAmplitude(samples, sampleRate, f - binOffset),
           spectralAmplitude(samples, sampleRate, f + binOffset),
         )
-        return amplitude > Math.max(0.018 * rms, 3 * background)
+        return amplitude > Math.max(0.004 * rms, 5 * background)
       })
       if (oddEvidence) best = candidate
     }

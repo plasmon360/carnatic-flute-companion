@@ -8,6 +8,8 @@ const emit = defineEmits<{ 'update:tonic': [number]; 'update:octave': [number]; 
 const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
 const frequency = ref<number | null>(null)
 const message = ref('')
+const diagnostics = ref('')
+const copied = ref(false)
 const target = computed(() => noteAt(props.tonic, props.octave, 0))
 const result = computed(() => frequency.value === null ? null : describePitch(frequency.value, props.tonic, props.octave))
 const tuning = computed(() => result.value === null ? 'Waiting for sound' : Math.abs(result.value.cents) <= 5 ? 'In tune' : result.value.cents < 0 ? 'A little flat' : 'A little sharp')
@@ -38,6 +40,8 @@ async function start() {
   emit('start')
   state.value = 'requesting'
   message.value = ''
+  diagnostics.value = ''
+  copied.value = false
   const id = ++session
   try {
     // Create and resume on the click so browser autoplay restrictions do not block analysis.
@@ -58,10 +62,12 @@ async function start() {
     if (localContext.state !== 'running') throw new Error('Audio unavailable')
     const source = localContext.createMediaStreamSource(localStream)
     const analyser = localContext.createAnalyser()
-    analyser.fftSize = 4096
+    analyser.fftSize = 8192
+    analyser.smoothingTimeConstant = 0
     source.connect(analyser)
     // Never connect microphone audio to speakers.
     const samples = new Float32Array(analyser.fftSize)
+    const spectrum = new Float32Array(analyser.frequencyBinCount)
     let recent: number[] = []
     state.value = 'listening'
     for (const track of localStream.getAudioTracks()) {
@@ -86,6 +92,36 @@ async function start() {
       if (recent.length > 3) recent.shift()
       const sorted = [...recent].sort((a, b) => a - b)
       frequency.value = sorted[Math.floor(sorted.length / 2)]
+      // Keep the last stable reading available after the note ends.
+      if (recent.length < 3) return
+      analyser.getFloatFrequencyData(spectrum)
+      const step = localContext.sampleRate / analyser.fftSize
+      const peaks: { frequency: number; db: number }[] = []
+      for (let i = Math.max(1, Math.ceil(80 / step)); i < Math.min(spectrum.length - 1, Math.floor(5000 / step)); i++) {
+        const db = spectrum[i]
+        if (!Number.isFinite(db) || db <= spectrum[i - 1] || db < spectrum[i + 1]) continue
+        const curvature = spectrum[i - 1] + spectrum[i + 1] - 2 * db
+        const offset = curvature < 0 ? Math.max(-0.5, Math.min(0.5, (spectrum[i - 1] - spectrum[i + 1]) / (2 * curvature))) : 0
+        peaks.push({ frequency: (i + offset) * step, db })
+      }
+      peaks.sort((a, b) => b.db - a.db)
+      const peak = peaks[0]?.db ?? -Infinity
+      const near = (hz: number) => {
+        const bin = Math.round(hz / step)
+        const db = Math.max(spectrum[bin - 1] ?? -Infinity, spectrum[bin] ?? -Infinity, spectrum[bin + 1] ?? -Infinity)
+        return Number.isFinite(db) && Number.isFinite(peak) ? (db - peak).toFixed(1) + ' dB' : '—'
+      }
+      const settings = localStream.getAudioTracks()[0]?.getSettings()
+      const setting = (v: boolean | undefined) => v === undefined ? 'unknown' : v ? 'on' : 'off'
+      diagnostics.value = [
+        `Displayed: ${frequency.value.toFixed(2)} Hz`,
+        `Current estimate: ${estimate.frequency.toFixed(2)} Hz`,
+        `Sample rate: ${localContext.sampleRate} Hz; window: ${analyser.fftSize} samples; input rate: ${settings?.sampleRate ?? 'unknown'} Hz`,
+        `Microphone processing: noise suppression ${setting(settings?.noiseSuppression)}, echo cancellation ${setting(settings?.echoCancellation)}, auto gain ${setting(settings?.autoGainControl)}`,
+        `Half-frequency (${(estimate.frequency / 2).toFixed(2)} Hz): ${near(estimate.frequency / 2)} relative to strongest peak`,
+        'Strongest spectral peaks (relative to strongest):',
+        ...peaks.slice(0, 8).map(p => `${p.frequency.toFixed(1)} Hz: ${(p.db - peak).toFixed(1)} dB`),
+      ].join('\n')
     }, 100)
   } catch (error) {
     if (id !== session) return
@@ -97,6 +133,14 @@ async function start() {
       : name === 'NotFoundError'
         ? 'No microphone was found. Connect or enable one and try again.'
         : 'Could not start the microphone. Check its availability and try again.'
+  }
+}
+async function copyDiagnostics() {
+  try {
+    await navigator.clipboard.writeText(diagnostics.value)
+    copied.value = true
+  } catch {
+    copied.value = false
   }
 }
 onUnmounted(stop)
@@ -142,6 +186,13 @@ function changeOctave(event: Event) { emit('update:octave', Number((event.target
     <p v-if="state === 'error'" class="tuner-error" role="alert">{{ message }}</p>
     <p v-else class="tuner-status" role="status">{{ state === 'requesting' ? 'Waiting for microphone permission…' : state === 'listening' ? (result ? 'Listening — hold the note steady.' : 'Listening — play one clear, sustained note.') : 'Click Start microphone, allow access, then play your flute.' }}</p>
     <p class="tuner-note">Cents measure small differences in pitch. Negative means flat (too low), positive means sharp (too high). The reference assumes A4 = 440 Hz and equal temperament. The detector works best on a single steady note (80–2500 Hz); noise, breath, and gamakas may cause unstable readings.</p>
+    <details class="tuner-diagnostics">
+      <summary>Pitch troubleshooting</summary>
+      <p class="tuner-note">If the displayed octave is wrong, play a steady note for two seconds, then stop playing. Copy the last measured frequencies below to help troubleshoot. No recording is saved.</p>
+      <pre v-if="diagnostics">{{ diagnostics }}</pre>
+      <button v-if="diagnostics" type="button" class="mic-button mic-stop" @click="copyDiagnostics">{{ copied ? 'Copied' : 'Copy diagnostics' }}</button>
+      <p v-else class="tuner-note">Start the microphone and play a note to see the measurements.</p>
+    </details>
     <p class="tuner-note">Audio is processed on your device. It is not saved or uploaded. The microphone turns off when you leave this page.</p>
   </section>
 </template>
@@ -172,5 +223,6 @@ function changeOctave(event: Event) { emit('update:octave', Number((event.target
 .meter-labels{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .target-reading,.tuner-status,.tuner-note,.tuner-error{font-size:13px;line-height:1.6;margin:12px 0 0}
 .target-reading{margin:0;color:var(--muted)}.tuner-status{font-weight:600;color:#3b5a54}.tuner-note{font-size:12px;color:var(--muted)}.tuner-error{color:#a52b23}
+.tuner-diagnostics{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}.tuner-diagnostics summary{font-size:13px;color:var(--teal);font-weight:650;cursor:pointer}.tuner-diagnostics pre{font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f8f7;padding:12px;border-radius:6px;color:#435b57}
 @media(max-width:600px){.tuner-panel{padding:14px}.tuner-display{padding:14px;gap:14px;grid-template-columns:1fr 1.1fr}.swara-pills span{font-size:18px;padding:5px 9px}.tuner-toolbar{align-items:end}.mic-button{width:100%}}
 </style>
