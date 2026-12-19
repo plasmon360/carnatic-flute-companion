@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
-import { describeFingering, fingeringCards, ragas, type RagaId } from './fingeringChart'
+import { describeFingering, fingeringCards, matchFingeringPitch, practiceToleranceCents, ragas, type RagaId } from './fingeringChart'
 import { myFlute } from './fluteAcoustics'
 import { noteAt } from './swaras'
+import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
 const raga = ref<RagaId>('all')
@@ -11,6 +12,22 @@ const includeUpperSa = ref(false)
 const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value))
 const sa = noteAt(myFlute.tonic, myFlute.octave, 0)
 watch([raga, includeUpperSa], () => emit('change'))
+const { state, frequency, message, start, stop } = useMicrophonePitch(() => emit('change'))
+const micActive = computed(() => state.value === 'listening' || state.value === 'requesting')
+const reading = computed(() => matchFingeringPitch(frequency.value, raga.value, includeUpperSa.value))
+const activeOffset = computed(() => reading.value?.card?.offset ?? null)
+const centsLabel = computed(() => reading.value ? (reading.value.cents > 0 ? '+' : '') + reading.value.cents.toFixed(1) + ' cents' : '')
+const markerLeft = computed(() => 50 + Math.max(-50, Math.min(50, reading.value?.cents ?? 0)))
+const feedback = computed(() => {
+  if (state.value === 'error') return message.value
+  if (state.value === 'requesting') return 'Waiting for microphone permission…'
+  if (state.value !== 'listening') return 'Start the microphone, then play a steady note.'
+  if (!reading.value) return 'Listening — play one clear note.'
+  if (reading.value.status === 'outside-scale') return 'This note is outside the selected raga.'
+  if (reading.value.status === 'outside-register') return 'This note is outside the chart’s octave.'
+  if (reading.value.status === 'upper-hidden') return 'Upper Sa detected. Turn on Include upper Sa to highlight its card.'
+  return 'The matching fingering card is highlighted.'
+})
 </script>
 
 <template>
@@ -25,6 +42,20 @@ watch([raga, includeUpperSa], () => emit('change'))
       <div class="sa-reference"><span>My flute · middle Sa</span><strong>{{ sa.name }} <span>· {{ sa.frequency.toFixed(2) }} Hz</span></strong></div>
       <label class="upper-toggle"><input v-model="includeUpperSa" type="checkbox" /> Include upper Sa (F6)</label>
     </div>
+    <div class="live-practice" :class="{ 'live-active': state === 'listening' }">
+      <div class="live-heading">
+        <div class="live-title"><span class="mic-dot" :class="{ listening: state === 'listening' }"></span><strong>Live pitch</strong><span v-if="state === 'listening'" class="listening-label">Listening</span></div>
+        <button v-if="micActive" type="button" class="practice-mic mic-stop" @click="stop">{{ state === 'requesting' ? 'Cancel' : 'Stop microphone' }}</button>
+        <button v-else type="button" class="practice-mic" @click="start">Start microphone</button>
+      </div>
+      <div class="live-reading">
+        <strong class="live-note">{{ reading?.nearest.name ?? '—' }}</strong>
+        <div class="live-values"><span>{{ reading ? reading.frequency.toFixed(2) + ' Hz' : 'Waiting for sound' }}</span><span v-if="reading"> {{ reading.card?.symbols.join(' / ') ?? 'No matching visible card' }} · Target {{ reading.nearest.frequency.toFixed(2) }} Hz</span></div>
+        <div v-if="reading" class="live-tuning" :class="{ 'good-tuning': reading.inTune }"><strong>{{ reading.tuning }}</strong><span>{{ centsLabel }}</span></div>
+      </div>
+      <p class="live-feedback" :class="{ 'live-error': state === 'error', 'live-warning': reading && reading.status !== 'matched' }" role="status">{{ feedback }}</p>
+      <p v-if="micActive" class="live-hint">Reference playback is paused while the microphone is active.</p>
+    </div>
     <div class="chart-guide">
       <div class="legend">
         <span><i class="legend-hole closed"></i> Closed</span>
@@ -33,12 +64,12 @@ watch([raga, includeUpperSa], () => emit('change'))
       </div>
       <span class="count" aria-live="polite">{{ cards.length }} notes</span>
     </div>
-    <p class="fine chart-instructions">Holes 1–8 are counted from the mouth hole. The reference patterns below suit a typical eight-hole venu; adjust partial closures and airflow to match your actual flute. Use <a href="#pitch-detector">Pitch detector</a> to check the note.</p>
+    <p class="fine chart-instructions">Holes 1–8 are counted from the mouth hole. The reference patterns below suit a typical eight-hole venu; adjust partial closures and airflow to match your actual flute. The active card shows your tuning error in cents (±{{ practiceToleranceCents }} cents is in tune).</p>
     <div class="fingering-grid">
-      <article v-for="card in cards" :key="card.offset" class="finger-card" :class="{ reported: card.reported }">
+      <article v-for="card in cards" :key="card.offset" class="finger-card" :class="{ reported: card.reported, detected: activeOffset === card.offset, accurate: activeOffset === card.offset && reading?.inTune, offpitch: activeOffset === card.offset && !reading?.inTune }">
         <div class="note-heading">
           <div><h2>{{ card.symbols.join(' / ') }}</h2><span>{{ card.name }} · {{ card.frequency.toFixed(2) }} Hz</span></div>
-          <ToneButton :pitch="card" />
+          <ToneButton :pitch="card" :disabled="micActive" />
         </div>
         <div class="finger-diagram" role="img" :aria-label="describeFingering(card.holes)">
           <div class="hole-labels" aria-hidden="true"><span>Blow</span><span v-for="hole in 8" :key="hole">{{ hole }}</span></div>
@@ -48,6 +79,11 @@ watch([raga, includeUpperSa], () => emit('change'))
           </div>
         </div>
         <p class="finger-instruction">{{ describeFingering(card.holes) }}</p>
+        <div class="card-meter">
+          <div class="meter-readout"><span v-if="activeOffset === card.offset" class="card-tuning">{{ reading?.tuning }} · {{ reading?.frequency.toFixed(2) }} Hz</span><span v-else>Pitch accuracy</span><strong v-if="activeOffset === card.offset">{{ centsLabel }}</strong><span v-else>—</span></div>
+          <div class="meter-track" aria-hidden="true"><span class="meter-zero"></span><span v-if="activeOffset === card.offset" class="meter-needle" :style="{left: markerLeft + '%'}"></span></div>
+          <div class="meter-labels"><span>Flat</span><span>0</span><span>Sharp</span></div>
+        </div>
         <div class="card-footer">
           <span class="air-label">{{ card.air === 'Normal' ? 'Normal airflow' : 'Try faster airflow' }}</span>
           <span v-if="card.reported" class="reported-label">Reported fingering</span>
@@ -74,12 +110,38 @@ watch([raga, includeUpperSa], () => emit('change'))
 .sa-reference strong span{font-size:12px;color:var(--muted);font-weight:500}
 .upper-toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:#46595c}
 .upper-toggle input{accent-color:var(--teal);width:16px;height:16px}
+.live-practice{margin-top:14px;border:1px solid #d7e3df;border-radius:10px;padding:15px 18px;background:#f6faf8}
+.live-heading,.live-title,.live-reading,.live-tuning,.meter-readout,.meter-labels{display:flex;align-items:center;gap:8px}
+.live-heading{justify-content:space-between;flex-wrap:wrap}
+.live-title{font-size:14px;color:#294c45}
+.mic-dot{width:9px;height:9px;border-radius:50%;background:#a5b0ad}
+.mic-dot.listening{background:#207b5e;box-shadow:0 0 0 3px #dbefe3}
+.listening-label{font-size:12px;color:var(--teal)}
+.practice-mic{background:var(--teal);border:1px solid var(--teal);color:white;border-radius:6px;padding:9px 14px;font-weight:650;font-size:13px}
+.practice-mic.mic-stop{background:white;color:var(--teal)}
+.live-reading{margin:10px 0 6px;gap:16px;flex-wrap:wrap}
+.live-note{font-size:38px;line-height:1;color:var(--teal);min-width:70px;font-variant-numeric:tabular-nums}
+.live-values,.live-tuning{display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:13px;color:#425b55}
+.live-values span:first-child{font-weight:650;font-size:15px;font-variant-numeric:tabular-nums}
+.live-tuning{margin-left:auto;color:#94621e}.live-tuning.good-tuning{color:#14685e}.live-tuning strong{font-size:15px}
+.live-feedback{font-size:12px;color:#4f6b64;margin:7px 0 0}.live-feedback.live-warning{color:#895d24}.live-feedback.live-error{color:#a52b23}
+.live-hint{font-size:11px;color:var(--muted);margin:3px 0 0}
+.finger-card.detected{border-color:#bd8b45;background:#fffaf0;box-shadow:inset 0 0 0 1px #bd8b45}
+.finger-card.detected.accurate{border-color:#28846c;background:#eef8f3;box-shadow:inset 0 0 0 1px #28846c}
+.card-meter{display:grid;gap:6px;margin-top:1px}
+.meter-readout,.meter-labels{justify-content:space-between;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.meter-readout strong{font-size:10px;white-space:nowrap}.meter-readout .card-tuning{font-weight:650}
+.detected .meter-readout{color:#916224}.detected.accurate .meter-readout{color:#14685e}
+.meter-track{height:8px;border-radius:6px;background:linear-gradient(90deg,#e7ded0 0%,#e7ded0 35%,#b6ddc9 35%,#b6ddc9 65%,#e7ded0 65%,#e7ded0 100%);position:relative}
+.meter-zero{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#638679}
+.meter-needle{position:absolute;top:-3px;bottom:-3px;width:4px;border-radius:2px;background:#a16a22;transform:translateX(-50%);transition:left .1s linear}
+.accurate .meter-needle{background:#14685e}
 .chart-guide{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:18px 0 8px;flex-wrap:wrap}
 .chart-guide .legend{margin:0}.count{font-size:12px;color:var(--muted)}
 .chart-instructions{margin:0 0 17px}
 .fingering-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .finger-card{border:1px solid var(--line);border-radius:10px;background:white;padding:15px;min-width:0;display:flex;flex-direction:column;gap:12px}
-.finger-card.reported{border-color:#bdcfc7}
+.finger-card.reported:not(.detected){border-color:#bdcfc7}
 .note-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .note-heading h2{color:var(--teal);font-size:25px;margin:0 0 3px;letter-spacing:0}
 .note-heading>div>span{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}

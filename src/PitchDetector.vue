@@ -1,140 +1,17 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
-import { detectPitch, describePitch } from './pitchDetector'
+import { computed, ref, watch } from 'vue'
+import { describePitch } from './pitchDetector'
+import { useMicrophonePitch } from './useMicrophonePitch'
 import { noteAt, pitchNames } from './swaras'
 
 const props = defineProps<{ tonic: number; octave: number }>()
 const emit = defineEmits<{ 'update:tonic': [number]; 'update:octave': [number]; start: [] }>()
-const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
-const frequency = ref<number | null>(null)
-const message = ref('')
-const diagnostics = ref('')
+const { state, frequency, message, diagnostics, start, stop } = useMicrophonePitch(() => emit('start'), true)
 const copied = ref(false)
+watch(state, value => { if (value === 'requesting') copied.value = false })
 const target = computed(() => noteAt(props.tonic, props.octave, 0))
 const result = computed(() => frequency.value === null ? null : describePitch(frequency.value, props.tonic, props.octave))
 const tuning = computed(() => result.value === null ? 'Waiting for sound' : Math.abs(result.value.cents) <= 5 ? 'In tune' : result.value.cents < 0 ? 'A little flat' : 'A little sharp')
-let stream: MediaStream | undefined
-let context: AudioContext | undefined
-let timer: ReturnType<typeof setInterval> | undefined
-let session = 0
-
-function stop() {
-  session++
-  if (timer !== undefined) clearInterval(timer)
-  timer = undefined
-  stream?.getTracks().forEach(track => track.stop())
-  stream = undefined
-  if (context && context.state !== 'closed') void context.close().catch(() => {})
-  context = undefined
-  frequency.value = null
-  state.value = 'idle'
-  message.value = ''
-}
-async function start() {
-  if (state.value === 'listening' || state.value === 'requesting') return
-  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
-    state.value = 'error'
-    message.value = 'The microphone requires a supported browser and a secure (HTTPS) or localhost page.'
-    return
-  }
-  emit('start')
-  state.value = 'requesting'
-  message.value = ''
-  diagnostics.value = ''
-  copied.value = false
-  const id = ++session
-  try {
-    // Create and resume on the click so browser autoplay restrictions do not block analysis.
-    const localContext = new AudioContext()
-    context = localContext
-    const resume = localContext.resume().catch(() => {})
-    const localStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      video: false,
-    })
-    if (id !== session) {
-      localStream.getTracks().forEach(track => track.stop())
-      return
-    }
-    stream = localStream
-    await resume
-    if (id !== session) return
-    if (localContext.state !== 'running') throw new Error('Audio unavailable')
-    const source = localContext.createMediaStreamSource(localStream)
-    const analyser = localContext.createAnalyser()
-    analyser.fftSize = 8192
-    analyser.smoothingTimeConstant = 0
-    source.connect(analyser)
-    // Never connect microphone audio to speakers.
-    const samples = new Float32Array(analyser.fftSize)
-    const spectrum = new Float32Array(analyser.frequencyBinCount)
-    let recent: number[] = []
-    state.value = 'listening'
-    for (const track of localStream.getAudioTracks()) {
-      track.addEventListener('ended', () => {
-        if (id !== session) return
-        stop()
-        state.value = 'error'
-        message.value = 'Your microphone stopped. Click Start microphone to reconnect.'
-      }, { once: true })
-    }
-    timer = setInterval(() => {
-      analyser.getFloatTimeDomainData(samples)
-      const estimate = detectPitch(samples, localContext.sampleRate)
-      if (!estimate) {
-        recent = []
-        frequency.value = null
-        return
-      }
-      const last = recent.at(-1)
-      if (last && Math.abs(1200 * Math.log2(estimate.frequency / last)) > 70) recent = []
-      recent.push(estimate.frequency)
-      if (recent.length > 3) recent.shift()
-      const sorted = [...recent].sort((a, b) => a - b)
-      frequency.value = sorted[Math.floor(sorted.length / 2)]
-      // Keep the last stable reading available after the note ends.
-      if (recent.length < 3) return
-      analyser.getFloatFrequencyData(spectrum)
-      const step = localContext.sampleRate / analyser.fftSize
-      const peaks: { frequency: number; db: number }[] = []
-      for (let i = Math.max(1, Math.ceil(80 / step)); i < Math.min(spectrum.length - 1, Math.floor(5000 / step)); i++) {
-        const db = spectrum[i]
-        if (!Number.isFinite(db) || db <= spectrum[i - 1] || db < spectrum[i + 1]) continue
-        const curvature = spectrum[i - 1] + spectrum[i + 1] - 2 * db
-        const offset = curvature < 0 ? Math.max(-0.5, Math.min(0.5, (spectrum[i - 1] - spectrum[i + 1]) / (2 * curvature))) : 0
-        peaks.push({ frequency: (i + offset) * step, db })
-      }
-      peaks.sort((a, b) => b.db - a.db)
-      const peak = peaks[0]?.db ?? -Infinity
-      const near = (hz: number) => {
-        const bin = Math.round(hz / step)
-        const db = Math.max(spectrum[bin - 1] ?? -Infinity, spectrum[bin] ?? -Infinity, spectrum[bin + 1] ?? -Infinity)
-        return Number.isFinite(db) && Number.isFinite(peak) ? (db - peak).toFixed(1) + ' dB' : '—'
-      }
-      const settings = localStream.getAudioTracks()[0]?.getSettings()
-      const setting = (v: boolean | undefined) => v === undefined ? 'unknown' : v ? 'on' : 'off'
-      diagnostics.value = [
-        `Displayed: ${frequency.value.toFixed(2)} Hz`,
-        `Current estimate: ${estimate.frequency.toFixed(2)} Hz`,
-        `Sample rate: ${localContext.sampleRate} Hz; window: ${analyser.fftSize} samples; input rate: ${settings?.sampleRate ?? 'unknown'} Hz`,
-        `Microphone processing: noise suppression ${setting(settings?.noiseSuppression)}, echo cancellation ${setting(settings?.echoCancellation)}, auto gain ${setting(settings?.autoGainControl)}`,
-        `Half-frequency (${(estimate.frequency / 2).toFixed(2)} Hz): ${near(estimate.frequency / 2)} relative to strongest peak`,
-        'Strongest spectral peaks (relative to strongest):',
-        ...peaks.slice(0, 8).map(p => `${p.frequency.toFixed(1)} Hz: ${(p.db - peak).toFixed(1)} dB`),
-      ].join('\n')
-    }, 100)
-  } catch (error) {
-    if (id !== session) return
-    stop()
-    state.value = 'error'
-    const name = typeof error === 'object' && error !== null && 'name' in error ? String(error.name) : ''
-    message.value = name === 'NotAllowedError' || name === 'SecurityError'
-      ? 'Microphone permission was denied. Allow it in your browser and try again.'
-      : name === 'NotFoundError'
-        ? 'No microphone was found. Connect or enable one and try again.'
-        : 'Could not start the microphone. Check its availability and try again.'
-  }
-}
 async function copyDiagnostics() {
   try {
     await navigator.clipboard.writeText(diagnostics.value)
@@ -143,7 +20,6 @@ async function copyDiagnostics() {
     copied.value = false
   }
 }
-onUnmounted(stop)
 function changeTonic(event: Event) { emit('update:tonic', Number((event.target as HTMLSelectElement).value)) }
 function changeOctave(event: Event) { emit('update:octave', Number((event.target as HTMLSelectElement).value)) }
 </script>

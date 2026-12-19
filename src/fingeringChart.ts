@@ -54,3 +54,17 @@ export function describeFingering(pattern: readonly HoleState[]) {
   if (!instructions.length) return 'Open all eight holes.'
   return instructions.join('. ') + '. Leave the rest open.'
 }
+
+// Wider than the standalone tuner, to make early practice feedback useful.
+export const practiceToleranceCents = 15
+export function matchFingeringPitch(frequency: number | null, raga: RagaId, includeUpperSa: boolean) {
+  if (frequency === null || !Number.isFinite(frequency) || frequency <= 0) return null
+  const sa = noteAt(myFlute.tonic, myFlute.octave, 0)
+  const offset = Math.round(12 * Math.log2(frequency / sa.frequency))
+  const nearest = noteAt(myFlute.tonic, myFlute.octave, offset)
+  const cents = 1200 * Math.log2(frequency / nearest.frequency)
+  const card = fingeringCards(raga, includeUpperSa).find(c => c.offset === offset)
+  const status = card ? 'matched' : offset === 12 && !includeUpperSa ? 'upper-hidden' : offset < 0 || offset > 12 ? 'outside-register' : 'outside-scale'
+  const tuning = Math.abs(cents) <= practiceToleranceCents ? 'In tune' : cents < 0 ? 'Flat' : 'Sharp'
+  return { frequency, nearest, cents, offset, card, status, tuning, inTune: tuning === 'In tune' }
+}

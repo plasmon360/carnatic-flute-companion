@@ -19,8 +19,8 @@ Review each feature with the learner before beginning the next one. Use F5 as th
 
 - [x] Twelve chromatic reference cards with eight-hole diagrams and note playback.
 - [x] Shankarabharanam and Mayamalavagowla filtering; optional upper Sa.
-- [ ] Live microphone with active-card highlighting.
-- [ ] Per-card tuning indicators.
+- [x] Live microphone with active-card highlighting.
+- [x] Per-card tuning indicators.
 - [ ] Target-note practice.
 - [ ] Personalized fingering calibration and browser storage.
 - [ ] Sequential Sarali Varisai exercises.

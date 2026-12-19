@@ -2,7 +2,7 @@
 import { computed, inject } from 'vue'
 import { toneKey, type Pitch } from './tonePlayer'
 
-const props = defineProps<{ pitch: Pitch; compact?: boolean }>()
+const props = defineProps<{ pitch: Pitch; compact?: boolean; disabled?: boolean }>()
 const player = inject(toneKey)
 if (!player) throw new Error('ToneButton requires a tone player')
 const playing = computed(() => player.playing.value === props.pitch.frequency)
@@ -11,7 +11,7 @@ const label = computed(() => (playing.value ? 'Stop ' : 'Listen to ') + props.pi
 
 <template>
   <button type="button" class="tone-button" :class="{ compact, active: playing }"
-    :aria-label="label" :title="label" :aria-pressed="playing" @click="player.toggle(pitch)">
+    :aria-label="label" :title="label" :aria-pressed="playing" :disabled="disabled" @click="player.toggle(pitch)">
     <span aria-hidden="true">{{ playing ? '■' : '▶' }}</span>
     <span v-if="!compact">{{ playing ? 'Stop' : 'Listen' }}</span>
   </button>
@@ -27,6 +27,7 @@ const label = computed(() => (playing.value ? 'Stop ' : 'Listen to ') + props.pi
 }
 .tone-button span:first-child { font-size: 11px; }
 .tone-button.compact { min-width: 30px; padding: 5px 7px; margin-left: 3px; }
+.tone-button:disabled { opacity: .55; cursor: not-allowed; }
 .tone-button:hover { background: var(--pale); }
 .tone-button.active { background: var(--teal); border-color: var(--teal); color: white; }
 </style>
