@@ -1,0 +1,57 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { detectPitch, describePitch } from '../src/pitchDetector.ts'
+
+function waveform(frequency: number, sampleRate: number, harmonics = false) {
+  return Float32Array.from({ length: 4096 }, (_, i) => {
+    const phase = 2 * Math.PI * frequency * i / sampleRate
+    return 0.16 * Math.sin(phase) + (harmonics ? 0.07 * Math.sin(2 * phase) + 0.04 * Math.sin(3 * phase) : 0)
+  })
+}
+
+test('steady flute-like notes are detected at common browser sample rates', () => {
+  for (const rate of [44100, 48000]) {
+    for (const freq of [130.81, 349.228, 392, 698.456, 1396.91]) {
+      const result = detectPitch(waveform(freq, rate, true), rate)
+      assert.ok(result, `no estimate for ${freq} at ${rate}`)
+      assert.ok(Math.abs(1200 * Math.log2(result.frequency / freq)) < 3)
+    }
+  }
+})
+
+test('silence, constant DC, very quiet samples and broadband noise are rejected', () => {
+  assert.equal(detectPitch(new Float32Array(4096), 48000), null)
+  assert.equal(detectPitch(new Float32Array(4096).fill(0.1), 48000), null)
+  assert.equal(detectPitch(Float32Array.from(waveform(440, 48000), x => x * 0.001), 48000), null)
+  let seed = 123456789
+  const noise = Float32Array.from({ length: 4096 }, () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return (seed / 4294967296 - 0.5) * 0.4
+  })
+  assert.equal(detectPitch(noise, 48000), null)
+})
+
+test('G4 with F4 Sa identifies R2 and G1; new Sa changes interpretation', () => {
+  const fTonic = describePitch(392, 5, 4)!
+  assert.equal(fTonic.nearest.name, 'G4')
+  assert.deepEqual(fTonic.possibleSwaras.map(s => s.symbol), ['R₂', 'G₁'])
+  assert.equal(fTonic.registerName, 'Middle')
+  assert.ok(Math.abs(fTonic.cents) < 0.1)
+  assert.deepEqual(describePitch(392, 7, 4)!.possibleSwaras.map(s => s.symbol), ['S'])
+})
+
+test('upper and lower register use selected Sa, not Western octave boundaries', () => {
+  assert.equal(describePitch(698.456, 5, 4)!.registerName, 'Upper')
+  assert.equal(describePitch(174.614, 5, 4)!.registerName, 'Lower')
+  assert.equal(describePitch(523.251, 5, 4)!.registerName, 'Middle')
+  assert.deepEqual(describePitch(523.251, 5, 4)!.possibleSwaras.map(s => s.symbol), ['P'])
+})
+
+test('cents are signed and nearest reference is correctly chosen', () => {
+  const sharp = describePitch(440 * 2 ** (20 / 1200), 5, 4)!
+  assert.equal(sharp.nearest.name, 'A4')
+  assert.ok(Math.abs(sharp.cents - 20) < 0.001)
+  const flat = describePitch(440 * 2 ** (-20 / 1200), 5, 4)!
+  assert.ok(Math.abs(flat.cents + 20) < 0.001)
+  assert.equal(describePitch(0, 5, 4), null)
+})

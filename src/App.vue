@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
+import PitchDetector from './PitchDetector.vue'
 import { TonePlayer, toneKey, type Pitch, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
@@ -56,6 +57,7 @@ const lessons = [
   { id: 'swaras', title: 'Sa and swaras', description: 'Understand Carnatic note names.', intro: 'Now that you understand pitch, learn how Carnatic music names notes around a starting note called Sa.' },
   { id: 'swara-reference', title: 'Swara reference', description: 'Look up notes for your scale.', intro: 'Use this table whenever you need to look up a swara or its matching note on a tuner.' },
   { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
+  { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
 ] as const
 type LessonId = typeof lessons[number]['id']
 const aliases: Record<string, LessonId> = {
@@ -125,7 +127,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <h1 id="lesson-title" tabindex="-1">{{ currentLesson.title }}</h1>
         <p class="lead">{{ currentLesson.intro }}</p>
       </section>
-      <div class="audio-controls" aria-label="Reference sound settings">
+      <div v-if="activeLesson !== 'pitch-detector'" class="audio-controls" aria-label="Reference sound settings">
         <div class="audio-settings">
           <label>Sound <select v-model="toneSound" aria-label="Reference sound"><option value="pure">Pure tone</option><option value="flute">Flute-like</option></select></label>
           <label class="volume-setting">Volume <input v-model.number="volume" type="range" min="0" max="100" step="5" :aria-valuetext="volume + '%'" aria-label="Reference volume"></label>
@@ -133,7 +135,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
         <p v-else class="audio-hint">Use the play buttons beside notes to hear them.</p>
       </div>
-      <p v-if="audioError" class="audio-error" role="alert">{{ audioError }}</p>
+      <p v-if="audioError && activeLesson !== 'pitch-detector'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
         <div class="sound-example">
           <div><span>Lower pitch</span><strong>F4</strong><span>349.23 Hz</span><ToneButton :pitch="fixedF" /></div>
@@ -232,6 +234,7 @@ watch([tonic, octave, activeLesson], stopTone)
       </section>
       <section v-if="activeLesson === 'flute-practice'" id="practice">
         <h2>Try it on your flute</h2>
+        <p><a class="terms-link" href="#pitch-detector">Open the live pitch detector →</a></p>
         <ol class="practice">
           <li><b>Find Sa.</b> Hold a steady sound for a few seconds. Check whether your tuner reads {{ tonicLabel }} <ToneButton :pitch="riExample[0]" compact /> (or a different octave).</li>
           <li><b>Locate Pa.</b> Aim for {{ pa.name }} ({{ pa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="pa" compact />, seven semitones above Sa.</li>
@@ -239,6 +242,7 @@ watch([tonic, octave, activeLesson], stopTone)
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
       </section>
+      <PitchDetector v-if="activeLesson === 'pitch-detector'" v-model:tonic="tonic" v-model:octave="octave" @start="stopTone" />
       <nav class="lesson-pagination" aria-label="Continue learning">
         <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>
         <span v-else></span>

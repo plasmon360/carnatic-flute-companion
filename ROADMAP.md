@@ -9,7 +9,7 @@ The site is specifically for **Carnatic flute**, not a generic music curriculum.
 | 3 | Flute fundamentals: grip, embouchure, breath and verified full-/half-hole fingering | Planned |
 | 4 | Sarali Varisai practice in both ragas, then Janta and Dhattu | Planned |
 | 5 | Reference pitches, shruti box and metronome | Reference tone player implemented; drone and metronome planned |
-| 6 | Microphone-based tuner and sustained-note feedback | Planned |
+| 6 | Microphone-based tuner and sustained-note feedback | Live pitch and swara tuner implemented; sustained-note feedback planned |
 | 7 | Tala, alankaras, further ragas and geethams | Planned |
 | 8 | Progress tracking and personal practice notes | Planned |
 
