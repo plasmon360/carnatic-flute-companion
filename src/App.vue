@@ -6,46 +6,14 @@ import MyFlute from './MyFlute.vue'
 import FingeringChart from './FingeringChart.vue'
 import GuidedPractice from './GuidedPractice.vue'
 import { myFlute } from './fluteAcoustics'
-import { TonePlayer, toneKey, type Pitch, type ToneSound } from './tonePlayer'
+import { TonePlayer, toneKey, createToneControls, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
-const player = new TonePlayer()
-const playing = ref<number | null>(null)
-const playingName = ref('')
 const toneSound = ref<ToneSound>('pure')
 const volume = ref(60)
-const audioError = ref('')
-let audioRequest = 0
-function stopTone() {
-  audioRequest++
-  player.stop()
-  playing.value = null
-  playingName.value = ''
-}
-async function toggleTone(pitch: Pitch) {
-  if (playing.value === pitch.frequency) {
-    stopTone()
-    return
-  }
-  const request = ++audioRequest
-  playing.value = pitch.frequency
-  playingName.value = pitch.name
-  audioError.value = ''
-  try {
-    await player.play(pitch.frequency, toneSound.value, volume.value / 100, () => {
-      if (request === audioRequest) {
-        playing.value = null
-        playingName.value = ''
-      }
-    })
-  } catch {
-    if (request === audioRequest) {
-      stopTone()
-      audioError.value = 'Cannot play audio. Check your browser audio settings and try again.'
-    }
-  }
-}
-provide(toneKey, { playing, toggle: toggleTone })
+const toneControls = createToneControls(new TonePlayer(), toneSound, volume)
+const { playing, playingName, audioError, stop: stopTone } = toneControls
+provide(toneKey, toneControls)
 watch([toneSound, volume], stopTone)
 onUnmounted(stopTone)
 // Foundational examples stay anchored to the learner's actual flute, even

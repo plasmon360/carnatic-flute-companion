@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue'
+import { computed, inject, onBeforeUnmount, watch } from 'vue'
 import { toneKey, type Pitch } from './tonePlayer'
 
 const props = defineProps<{ pitch: Pitch; compact?: boolean; disabled?: boolean }>()
 const player = inject(toneKey)
 if (!player) throw new Error('ToneButton requires a tone player')
-const playing = computed(() => player.playing.value === props.pitch.frequency)
+const button = Symbol('tone-button')
+const playing = computed(() => player.playing.value === button)
+const stopIfActive = () => { if (playing.value) player.stop() }
+onBeforeUnmount(stopIfActive)
+watch([() => props.pitch.frequency, () => props.disabled], stopIfActive)
 const label = computed(() => (playing.value ? 'Stop ' : 'Listen to ') + props.pitch.name)
 </script>
 
 <template>
   <button type="button" class="tone-button" :class="{ compact, active: playing }"
-    :aria-label="label" :title="label" :aria-pressed="playing" :disabled="disabled" @click="player.toggle(pitch)">
+    :aria-label="label" :title="label" :aria-pressed="playing" :disabled="disabled" @click="player.toggle(pitch, button)">
     <span aria-hidden="true">{{ playing ? '■' : '▶' }}</span>
     <span v-if="!compact">{{ playing ? 'Stop' : 'Listen' }}</span>
   </button>

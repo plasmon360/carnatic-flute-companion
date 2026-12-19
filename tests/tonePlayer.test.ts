@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { TonePlayer } from '../src/tonePlayer.ts'
+import { TonePlayer, createToneControls, type ToneSound } from '../src/tonePlayer.ts'
+import { ref } from 'vue'
 
 function makeContext() {
   const oscillators: any[] = []
@@ -96,4 +97,40 @@ test('stop cancels a pending browser resume', async () => {
   resume()
   await request
   assert.equal(fake.oscillators.length, 0)
+})
+
+test('replacement starts only after previous voice release, including rapid clicks', async () => {
+  const fake = makeContext()
+  const player = new TonePlayer(() => fake.context as unknown as AudioContext)
+  await player.play(698.46, 'pure', 0.5, () => {})
+  fake.context.currentTime = 1.2
+  await player.play(698.46, 'pure', 0.5, () => {})
+  const firstStop = fake.oscillators[0].stops.at(-1)
+  assert.ok(firstStop > fake.context.currentTime)
+  assert.equal(fake.oscillators[1].starts[0], firstStop)
+  fake.context.currentTime = 1.21
+  await player.play(783.99, 'pure', 0.5, () => {})
+  assert.ok(fake.oscillators[1].stops.at(-1) < fake.oscillators[1].starts[0])
+  assert.equal(fake.oscillators[2].starts[0], firstStop)
+})
+
+test('duplicate pitch controls have independent identity and only the clicked control is active', async () => {
+  const fake = makeContext()
+  const controls = createToneControls(new TonePlayer(() => fake.context as unknown as AudioContext), ref<ToneSound>('pure'), ref(60))
+  const first = Symbol(), second = Symbol()
+  const pitch = { name: 'F5', frequency: 698.46 }
+  await controls.toggle(pitch, first)
+  assert.equal(controls.playing.value, first)
+  await controls.toggle(pitch, second)
+  assert.equal(controls.playing.value, second)
+  assert.equal(fake.oscillators.length, 2)
+  fake.oscillators[0].onended()
+  assert.equal(controls.playing.value, second)
+  await controls.toggle(pitch, second)
+  assert.equal(controls.playing.value, null)
+  assert.equal(controls.playingName.value, '')
+  assert.equal(fake.oscillators.length, 2)
+  await controls.toggle(pitch, first)
+  fake.oscillators[2].onended()
+  assert.equal(controls.playing.value, null)
 })
