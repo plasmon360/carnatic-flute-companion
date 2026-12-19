@@ -35,6 +35,8 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
       <a class="current" href="#main" aria-current="page">Swara fundamentals</a>
       <nav aria-label="On this lesson">
         <span class="nav-label">On this lesson</span>
+        <a href="#terms">Music terminology</a>
+        <a href="#pitch-vs-swara">Pitch vs. swara</a>
         <a href="#families">Seven basic swaras</a>
         <a href="#explorer">Pitch explorer</a>
         <a href="#reference">All 16 swaras</a>
@@ -47,11 +49,43 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
       <section class="intro">
         <p class="eyebrow">Lesson 1 · Foundations</p>
         <h1>Understand the swara system</h1>
-        <p class="lead">Learn how Carnatic notes are named, how they relate to your Sa, and how to find them on the bamboo flute.</p>
+        <p class="lead">Start with the language of music, then learn how Carnatic notes are named and played on the bamboo flute.</p>
+      </section>
+      <section id="terms">
+        <h2>Start here: Music terminology</h2>
+        <dl class="terms-grid">
+          <div><dt>Frequency (Hz)</dt><dd>A physical measurement of how often a sound wave vibrates per second. A vibration repeating 392 times each second has a frequency of 392 Hz.</dd></div>
+          <div><dt>Pitch</dt><dd>How high or low a sound is perceived. A flute tone with a higher fundamental frequency generally sounds higher in pitch. For example, G4 is higher than F4.</dd></div>
+          <div><dt>Sa (Shadjam) / tonic</dt><dd>The reference note in Carnatic music. The performer chooses Sa to suit their instrument or voice. On this website we start with F4 (about 349.23 Hz).</dd></div>
+          <div><dt>Swara</dt><dd>A musical note understood relative to Sa and its role in a raga. Sa, Ri, Ga, Ma, Pa, Dha and Ni are the seven basic swara names. A swara is not tied to one absolute frequency.</dd></div>
+          <div><dt>Swarasthana</dt><dd>A specific pitch position relative to Sa. For example, R₂ is two semitones above Sa in our equal-tempered reference. Some swara names share a swarasthana.</dd></div>
+          <div><dt>Semitone</dt><dd>One of the twelve equal pitch steps in a Western equal-tempered octave. F to F♯ is one semitone; F to G is two. These steps are useful for comparing Carnatic swara positions with a chromatic tuner.</dd></div>
+          <div><dt>Octave and sthayi</dt><dd>An octave is the interval between a note and its next higher equivalent, where the frequency doubles. F4 and F5 are one octave apart; both are Sa if F is your tonic. Sthayi refers to the register, such as middle or upper.</dd></div>
+          <div><dt>Raga</dt><dd>A framework for melody that includes particular swaras, characteristic phrases, note movements and ornamentation. It is more than just a scale.</dd></div>
+        </dl>
+        <p class="fine">Shruti (also spelled sruti) often refers to the tonic or tuning reference in practice; in Carnatic theory it can also refer to finer pitch distinctions. A gamaka is an expressive movement or ornament around a swara.</p>
+      </section>
+      <section id="pitch-vs-swara" class="panel">
+        <h2>Pitch vs. swara: What's the difference?</h2>
+        <p><strong>Pitch tells us how high or low the sound is. Swara tells us how that musical note relates to Sa and functions in a raga.</strong></p>
+        <p>Imagine your chromatic tuner detects G4 (approximately 392 Hz). The pitch stays the same, but its swara identity depends on your reference note and the raga:</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Chosen Sa</th><th scope="col">Sound on flute</th><th scope="col">Distance from Sa</th><th scope="col">Possible swara</th></tr></thead>
+            <tbody>
+              <tr><td>F4 (349.23 Hz)</td><td>G4 (392.00 Hz)</td><td>2 semitones</td><td><strong>R₂ or G₁</strong></td></tr>
+              <tr><td>G4 (392.00 Hz)</td><td>G4 (392.00 Hz)</td><td>0 semitones</td><td><strong>S</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Why can R₂ and G₁ be the same pitch?</h3>
+        <p>With Sa at F, both occupy the same nominal swarasthana (G). In Shankarabharanam, this position is called R₂. In Ganamurti, the same position is called G₁ because that raga already uses R₁ (F♯) as its Ri.</p>
+        <p class="fine">The basic steady-note pitch and fingering may match; the actual intonation and gamakas can vary. A tuner measures frequency, not the raga or swara's musical function.</p>
+        <a class="terms-link" href="#explorer">Try changing Sa in the pitch explorer →</a>
       </section>
       <section id="families">
         <h2>Seven basic swaras</h2>
-        <p>Unlike a fixed Western note name, <strong>Sa is relative to your chosen tonic</strong>. The remaining swaras are pitch relationships to Sa. Sa and Pa have one form each; Ri, Ga, Ma, Dha and Ni have variants.</p>
+        <p>Unlike a fixed Western note name, <strong>Sa is your chosen tonic</strong>. The remaining swaras are pitch relationships to Sa. Sa and Pa have one form each; Ri, Ga, Ma, Dha and Ni have variants.</p>
         <div class="families">
           <article v-for="family in families" :key="family.syllable" class="family">
             <strong>{{ family.syllable }}</strong>
@@ -76,7 +110,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         </div>
         <div class="pitch-detail" aria-live="polite">
           <div class="pitch-identity"><span class="muted">Selected pitch</span><strong>{{ selectedPitch.name }}</strong><span>{{ selectedPitch.frequency.toFixed(2) }} Hz</span></div>
-          <div class="pitch-names"><span class="muted">Carnatic swara{{ selectedNames.length > 1 ? 's' : '' }}</span><div v-for="entry in selectedNames" :key="entry.symbol"><b>{{ entry.symbol }}</b> {{ entry.name }}</div><small v-if="selectedNames.length > 1">Same pitch position, different names depending on raga context.</small></div>
+          <div class="pitch-names"><span class="muted">Carnatic swara{{ selectedNames.length > 1 ? 's' : '' }}</span><div v-for="entry in selectedNames" :key="entry.symbol"><b>{{ entry.symbol }}</b> {{ entry.name }}</div><small v-if="selectedNames.length > 1">Same nominal pitch position. The name depends on the swara’s role in the raga.</small></div>
           <div class="pitch-distance"><span class="muted">From Sa</span><strong>{{ selected }} semitone{{ selected === 1 ? '' : 's' }}</strong></div>
         </div>
         <p class="fine">Frequencies use the Western equal-tempered reference A4 = 440 Hz. Actual Carnatic intonation can differ; use this as a tuner guide rather than a rule for gamakas.</p>
@@ -124,11 +158,57 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
       <footer>
         <h2>References</h2>
         <ul>
+          <li><a href="https://eescholars.iitm.ac.in/sites/default/files/eethesis/ee12b110.pdf#page=11" target="_blank" rel="noopener noreferrer">IIT Madras — Introduction to Carnatic music concepts (section 1.2)</a></li>
           <li><a href="https://karnatica.com/en/about/melakarta/swaras" target="_blank" rel="noopener noreferrer">Karnatica — Swaras and swarasthanas</a></li>
           <li><a href="https://research-repository.griffith.edu.au/server/api/core/bitstreams/2dbb8cb8-93b3-432b-a192-d89cf8257ac5/content#page=110" target="_blank" rel="noopener noreferrer">Charulatha Mani — Karnatik pitch positions, Table 4.1</a></li>
+          <li><a href="https://melakarta.nathanielschool.com/learn/raga/3" target="_blank" rel="noopener noreferrer">Nathaniel School of Music — Ganamurti (Melakarta 3)</a></li>
           <li><a href="https://breathemusicacademy.com/wp-content/uploads/2025/01/Getting-started-on-Carnatic-Flute-Blowing-and-basic-exercises.pdf#page=6" target="_blank" rel="noopener noreferrer">Breathe Music Academy — Sa and Ri fingering</a></li>
         </ul>
       </footer>
     </main>
   </div>
 </template>
+
+<style scoped>
+.terms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.terms-grid > div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+.terms-grid dt {
+  font-weight: 700;
+  color: var(--teal);
+  margin-bottom: 7px;
+  font-size: 15px;
+}
+.terms-grid dd {
+  margin: 0;
+  color: #495b61;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#pitch-vs-swara h3 {
+  font-size: 16px;
+  margin: 20px 0 8px;
+}
+#pitch-vs-swara .table-scroll table {
+  min-width: 520px;
+}
+.terms-link {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 650;
+  margin-top: 16px;
+  text-underline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .terms-grid { grid-template-columns: 1fr; gap: 8px; }
+  .terms-grid > div { padding: 13px; }
+}
+</style>
