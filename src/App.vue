@@ -1,8 +1,39 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
 const buildCommit = document.querySelector('meta[name="build-commit"]')?.getAttribute('content') || 'local'
+const lessons = [
+  { id: 'sound', title: 'Sound and pitch', description: 'Frequency, note names and octaves.', intro: 'Begin with the sounds your flute makes. You do not need to know any music theory.' },
+  { id: 'swaras', title: 'Sa and swaras', description: 'Understand Carnatic note names.', intro: 'Now that you understand pitch, learn how Carnatic music names notes around a starting note called Sa.' },
+  { id: 'swara-reference', title: 'Swara reference', description: 'Look up notes for your scale.', intro: 'Use this table whenever you need to look up a swara or its matching note on a tuner.' },
+  { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
+] as const
+type LessonId = typeof lessons[number]['id']
+const aliases: Record<string, LessonId> = {
+  terms: 'sound', families: 'swaras', 'pitch-vs-swara': 'swaras',
+  explorer: 'swara-reference', reference: 'swara-reference',
+  flute: 'flute-practice', practice: 'flute-practice',
+}
+function lessonFromHash(): LessonId {
+  const hash = window.location.hash.slice(1)
+  return lessons.find(lesson => lesson.id === hash)?.id ?? aliases[hash] ?? 'sound'
+}
+const activeLesson = ref<LessonId>(lessonFromHash())
+const lessonIndex = computed(() => lessons.findIndex(lesson => lesson.id === activeLesson.value))
+const currentLesson = computed(() => lessons[lessonIndex.value])
+const previousLesson = computed(() => lessons[lessonIndex.value - 1])
+const nextLesson = computed(() => lessons[lessonIndex.value + 1])
+async function handleHashChange() {
+  if (window.location.hash === '#main') return
+  activeLesson.value = lessonFromHash()
+  await nextTick()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  document.getElementById('lesson-title')?.focus({ preventScroll: true })
+}
+onMounted(() => window.addEventListener('hashchange', handleHashChange))
+onUnmounted(() => window.removeEventListener('hashchange', handleHashChange))
+
 const tonic = ref(5)
 const octave = ref(4)
 const tonicLabel = computed(() => noteAt(tonic.value, octave.value, 0).name)
@@ -21,7 +52,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
 <template>
   <a class="skip" href="#main">Skip to lesson</a>
   <header class="topbar">
-    <a class="brand" href="#main" aria-label="Carnatic Flute Companion home">
+    <a class="brand" href="#sound" aria-label="Carnatic Flute Companion home">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span>Carnatic Flute <strong>Companion</strong></span>
     </a>
@@ -29,42 +60,59 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
   </header>
   <div class="layout">
     <aside class="sidebar">
-      <div class="side-heading">Learn</div>
-      <a class="current" href="#main" aria-current="page">Swara fundamentals</a>
-      <nav aria-label="On this lesson">
-        <span class="nav-label">On this lesson</span>
-        <a href="#terms">Music terminology</a>
-        <a href="#pitch-vs-swara">Pitch vs. swara</a>
-        <a href="#families">Seven basic swaras</a>
-        <a href="#reference">Swara reference</a>
-        <a href="#flute">On your flute</a>
-        <a href="#practice">Practice</a>
+      <div class="side-heading">Swara fundamentals</div>
+      <nav class="lesson-nav" aria-label="Foundation lessons">
+        <a v-for="(lesson, index) in lessons" :key="lesson.id" :href="'#' + lesson.id" :class="{ current: activeLesson === lesson.id }" :aria-current="activeLesson === lesson.id ? 'page' : undefined">
+          <span class="lesson-number">{{ index + 1 }}</span>
+          <span class="lesson-nav-copy"><strong>{{ lesson.title }}</strong><small>{{ lesson.description }}</small></span>
+        </a>
       </nav>
-      <div class="next-lesson"><span class="nav-label">Up next</span><p>Ragas and scale comparison</p><small>Not added yet</small></div>
+      <div class="next-lesson"><span class="nav-label">Next module</span><p>Ragas and scale comparison</p><small>Coming later</small></div>
     </aside>
-    <main id="main">
+    <main id="main" tabindex="-1">
       <section class="intro">
-        <p class="eyebrow">Lesson 1 · Foundations</p>
-        <h1>Understand the swara system</h1>
-        <p class="lead">Learn what a musical note is, how Carnatic music names its notes, and what that means when you play your flute.</p>
+        <p class="eyebrow">Swara fundamentals · {{ lessonIndex + 1 }} of {{ lessons.length }}</p>
+        <h1 id="lesson-title" tabindex="-1">{{ currentLesson.title }}</h1>
+        <p class="lead">{{ currentLesson.intro }}</p>
       </section>
-      <section id="terms">
-        <h2>Start here: Music terminology</h2>
-        <p>You do not need any music theory to begin. Pick up your flute, make a steady sound, and think about whether it sounds high or low.</p>
+      <section v-if="activeLesson === 'sound'" id="terms">
+        <div class="sound-example">
+          <div><span>Lower pitch</span><strong>F4</strong><span>349.23 Hz</span></div>
+          <div class="sound-arrow"><span>Pitch increases</span><span aria-hidden="true">→</span></div>
+          <div><span>Higher pitch</span><strong>G4</strong><span>392.00 Hz</span></div>
+        </div>
         <dl class="terms-grid">
           <div><dt>Pitch</dt><dd>How high or low a sound is. A low flute note sounds deep; a high note sounds higher and lighter. Pitch is different from loudness: a note can be high and still be quiet.</dd></div>
           <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates 392 times per second, its frequency is 392 Hz. Faster vibrations generally mean a higher pitch.</dd></div>
           <div><dt>Western note names (F4, G4)</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, F5 is a higher version of F4.</dd></div>
           <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). F♯ (F sharp) is one step above F; G is two steps above F. B♭ (B flat) is one step below B.</dd></div>
+          <div><dt>Octave and sthayi</dt><dd>Play F4, then a higher F (F5). They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
+        </dl>
+        <div class="concept"><b>Try it:</b> Play any steady note, then uncover one finger hole while playing. Notice how the pitch changes. If you use a tuner, watch the frequency change too.</div>
+      </section>
+      <section v-if="activeLesson === 'swaras'" id="carnatic-terms">
+        <h2>Carnatic terms</h2>
+        <dl class="terms-grid">
           <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. If your flute's home note is F4, then F4 is your Sa (about 349.23 Hz on a tuner).</dd></div>
           <div><dt>Swara</dt><dd>A Carnatic musical note, named according to its position from Sa and how it is used in a melody. The seven basic names are Sa, Ri, Ga, Ma, Pa, Dha and Ni. They are like the syllables Do, Re, Mi, and so on.</dd></div>
           <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. Some differently named swaras can sit at the same place.</dd></div>
-          <div><dt>Octave and sthayi</dt><dd>Play F4, then a higher F (F5). They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
           <div><dt>Raga</dt><dd>A way of making a melody using particular swaras and particular ways of moving between them. Two ragas may even use the same notes but sound different because of how those notes are played.</dd></div>
           <div><dt>Shruti and gamaka</dt><dd>During practice, shruti commonly means the reference pitch you tune to. A gamaka is a movement or ornament in a note, such as a controlled pitch slide or oscillation. You'll learn these after the basics.</dd></div>
         </dl>
       </section>
-      <section id="pitch-vs-swara" class="panel">
+      <section v-if="activeLesson === 'swaras'" id="families">
+        <h2>Seven basic swaras</h2>
+        <p>Start by remembering these seven names. Sa is your starting note. Pa has just one form, as does Sa. The other five swaras have different forms, such as R₁ and R₂, which sit at different pitch positions.</p>
+        <div class="families">
+          <article v-for="family in families" :key="family.syllable" class="family">
+            <strong>{{ family.syllable }}</strong>
+            <span>{{ family.name }}</span>
+            <small>{{ family.count }} {{ family.count === 1 ? 'form' : 'forms' }}</small>
+          </article>
+        </div>
+        <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of names share the same basic pitch position.</div>
+      </section>
+      <section v-if="activeLesson === 'swaras'" id="pitch-vs-swara" class="panel">
         <h2>Pitch vs. swara: What's the difference?</h2>
         <p><strong>Pitch is how high or low a sound is. A swara is the name we give that note in Carnatic music, based on our starting note (Sa) and the melody we are playing.</strong></p>
         <p>Imagine you blow into your flute and a tuner (an app that tells you what note you are playing) shows G4. You have not changed your sound. But if you change which note you call Sa, the name of that swara can change:</p>
@@ -80,24 +128,12 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
         <p>Keep Sa at F. In the raga Shankarabharanam, the G pitch is named R₂ (a form of Ri). In the raga Ganamurti, F♯ is already used as Ri (R₁), so the G pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
         <p class="fine">You can use the same basic finger position for the two names. When playing a raga, small changes of pitch and expressive movements may differ. The tuner only tells you the pitch; it cannot tell you which raga you are playing.</p>
-        <a class="terms-link" href="#reference">Try changing Sa in the swara reference →</a>
+        <a class="terms-link" href="#swara-reference">Try changing Sa in the swara reference →</a>
       </section>
-      <section id="families">
-        <h2>Seven basic swaras</h2>
-        <p>Start by remembering these seven names. Sa is your starting note. Pa has just one form, as does Sa. The other five swaras have different forms, such as R₁ and R₂, which sit at different pitch positions.</p>
-        <div class="families">
-          <article v-for="family in families" :key="family.syllable" class="family">
-            <strong>{{ family.syllable }}</strong>
-            <span>{{ family.name }}</span>
-            <small>{{ family.count }} {{ family.count === 1 ? 'form' : 'forms' }}</small>
-          </article>
-        </div>
-        <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of names share the same basic pitch position.</div>
-      </section>
-      <section id="reference" class="panel swara-reference">
+      <section v-if="activeLesson === 'swara-reference'" id="reference" class="panel swara-reference">
         <div class="section-header">
           <div>
-            <h2>Swara reference</h2>
+            <h2>12 pitch positions</h2>
             <p>All sixteen swara names fit into twelve pitch positions. Choose your flute's Sa and octave to see the matching notes and tuner frequencies.</p>
           </div>
           <div class="controls">
@@ -120,8 +156,8 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ noteAt(tonic, octave, 12).name }} ({{ noteAt(tonic, octave, 12).frequency.toFixed(2) }} Hz), one octave above {{ tonicLabel }}.</p>
         <p class="fine">These frequencies match the usual piano and digital tuner settings (A4 = 440 Hz). The exact pitch of a Carnatic note may vary slightly depending on how it is played.</p>
       </section>
-      <section id="flute" class="panel">
-        <h2>What this means on your Carnatic flute</h2>
+      <section v-if="activeLesson === 'flute-practice'" id="flute" class="panel">
+        <h2>Finding Sa and Ri</h2>
         <p>On many Carnatic bamboo flutes, you can play Sa by covering the first two finger holes nearest your mouth. Lift the second finger to try R₂. Check these notes with a tuner, because your flute may be different.</p>
         <div class="flute-examples">
           <article v-for="(pitch,i) in riExample" :key="pitch.symbol">
@@ -135,7 +171,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <div class="legend"><span><i class="legend-hole closed"></i> Closed</span><span><i class="legend-hole partial"></i> Partial</span><span><i class="legend-hole"></i> Open</span></div>
         <p class="fine">The leftmost hole is where you blow, not a hole to cover with a finger. The pictures show a typical eight-hole Carnatic flute. To find R₁, uncover the second hole a little at a time; it may not be exactly halfway. Your blowing and flute shape also affect the sound.</p>
       </section>
-      <section id="practice">
+      <section v-if="activeLesson === 'flute-practice'" id="practice">
         <h2>Try it on your flute</h2>
         <ol class="practice">
           <li><b>Find Sa.</b> Hold a steady sound for a few seconds. Check whether your tuner reads {{ tonicLabel }} (or a different octave).</li>
@@ -144,8 +180,14 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
       </section>
+      <nav class="lesson-pagination" aria-label="Continue learning">
+        <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>
+        <span v-else></span>
+        <a v-if="nextLesson" class="lesson-forward" :href="'#' + nextLesson.id"><span>Next lesson →</span><strong>{{ nextLesson.title }}</strong></a>
+        <a v-else class="lesson-forward" href="#swara-reference"><span>Review</span><strong>Swara reference</strong></a>
+      </nav>
       <footer>
-        <h2>References</h2>
+        <details><summary>Sources and further reading</summary>
         <ul>
           <li><a href="https://eescholars.iitm.ac.in/sites/default/files/eethesis/ee12b110.pdf#page=11" target="_blank" rel="noopener noreferrer">IIT Madras — Introduction to Carnatic music concepts (section 1.2)</a></li>
           <li><a href="https://karnatica.com/en/about/melakarta/swaras" target="_blank" rel="noopener noreferrer">Karnatica — Swaras and swarasthanas</a></li>
@@ -153,6 +195,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           <li><a href="https://melakarta.nathanielschool.com/learn/raga/3" target="_blank" rel="noopener noreferrer">Nathaniel School of Music — Ganamurti (Melakarta 3)</a></li>
           <li><a href="https://breathemusicacademy.com/wp-content/uploads/2025/01/Getting-started-on-Carnatic-Flute-Blowing-and-basic-exercises.pdf#page=6" target="_blank" rel="noopener noreferrer">Breathe Music Academy — Sa and Ri fingering</a></li>
         </ul>
+        </details>
         <p class="fine build-version">Build: <a v-if="buildCommit !== 'local'" :href="'https://github.com/plasmon360/carnatic-flute-companion/commit/' + buildCommit" target="_blank" rel="noopener noreferrer" :title="buildCommit">{{ buildCommit.slice(0, 8) }}</a><span v-else>local</span> · <a href="./version.txt">Full commit ID</a></p>
       </footer>
     </main>
@@ -227,5 +270,33 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
   border: 1px solid #c4dcd4;
   background: var(--pale);
   border-radius: 2px;
+}
+.lesson-nav { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.lesson-nav a { display: flex; align-items: flex-start; gap: 10px; border: 1px solid transparent; padding: 12px 10px; }
+.lesson-nav a.current { border-color: #c4ded7; }
+.lesson-number { flex-shrink: 0; width: 24px; height: 24px; border: 1px solid #d2dfdc; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 650; }
+.lesson-nav a.current .lesson-number { background: var(--teal); color: white; border-color: var(--teal); }
+.lesson-nav-copy { display: flex; flex-direction: column; gap: 4px; }
+.lesson-nav-copy strong { font-size: 14px; line-height: 1.35; }
+.lesson-nav-copy small { font-size: 11px; color: var(--muted); line-height: 1.4; font-weight: 400; }
+.sound-example { display: grid; grid-template-columns: 1fr minmax(72px, 1fr) 1fr; align-items: center; background: var(--pale); border: 1px solid #d8e7e3; border-radius: 12px; padding: 22px 16px; text-align: center; gap: 10px; }
+.sound-example > div { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.sound-example strong { color: var(--teal); font-size: 34px; line-height: 1.1; }
+.sound-arrow span:last-child { font-size: 28px; color: var(--teal); }
+.lesson-pagination { border-top: 1px solid var(--line); padding-top: 20px; margin: 34px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
+.lesson-pagination a { display: flex; flex-direction: column; gap: 5px; text-decoration: none; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--line); color: var(--teal); font-size: 15px; }
+.lesson-pagination a span { font-size: 12px; font-weight: 500; }
+.lesson-pagination a:hover { background: var(--pale); }
+.lesson-pagination .lesson-forward { background: var(--teal); color: white; border-color: var(--teal); text-align: right; }
+.lesson-pagination .lesson-forward:hover { background: #11564e; }
+footer summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+#lesson-title:focus { outline: none; }
+@media (max-width: 760px) {
+  .lesson-nav { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px !important; margin-top: 0 !important; }
+  .sidebar .lesson-nav a { display: flex; align-items: center; white-space: normal; padding: 9px 7px; }
+  .lesson-nav-copy strong { font-size: 12px; }
+  .lesson-nav-copy small { display: none; }
+  .lesson-pagination { gap: 8px; }
+  .lesson-pagination a { padding: 12px 10px; font-size: 13px; }
 }
 </style>
