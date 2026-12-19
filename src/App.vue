@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 
 import ToneButton from './ToneButton.vue'
 import PitchDetector from './PitchDetector.vue'
 import MyFlute from './MyFlute.vue'
+import FingeringChart from './FingeringChart.vue'
 import { myFlute } from './fluteAcoustics'
 import { TonePlayer, toneKey, type Pitch, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
@@ -62,6 +63,7 @@ const lessons = [
   { id: 'swara-reference', title: 'Swara reference', description: 'Look up notes for your scale.', intro: 'Use this table whenever you need to look up a swara or its matching note on a tuner.' },
   { id: 'my-flute', title: 'My flute', description: 'Measurements, acoustics and F5 Sa.', intro: 'Understand your own bamboo flute and the physics behind its pitch.' },
   { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
+  { id: 'fingering-chart', title: 'Fingering chart', description: '12 pitches and raga fingerings.', intro: 'Explore the finger positions and listen to each reference note on your F5 flute.' },
   { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
 ] as const
 type LessonId = typeof lessons[number]['id']
@@ -114,7 +116,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span>Carnatic Flute <strong>Companion</strong></span>
     </a>
-    <span class="instrument">Carnatic venu · {{ tonicLabel }} Sa</span>
+    <span class="instrument">Carnatic venu · {{ activeLesson === 'fingering-chart' ? exampleSa.name : tonicLabel }} Sa</span>
   </header>
   <div class="layout">
     <aside class="sidebar">
@@ -249,6 +251,7 @@ watch([tonic, octave, activeLesson], stopTone)
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
       </section>
+      <FingeringChart v-if="activeLesson === 'fingering-chart'" @change="stopTone" />
       <PitchDetector v-if="activeLesson === 'pitch-detector'" v-model:tonic="tonic" v-model:octave="octave" @start="stopTone" />
       <nav class="lesson-pagination" aria-label="Continue learning">
         <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>

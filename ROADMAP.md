@@ -14,3 +14,15 @@ The site is specifically for **Carnatic flute**, not a generic music curriculum.
 | 8 | Progress tracking and personal practice notes | Planned |
 
 Review each feature with the learner before beginning the next one. Use F5 as the learner’s working Sa based on the reported tuner readings and flute dimensions. Do not claim that detailed fingerings are confirmed until tested on the actual flute.
+
+## Interactive fingering chart
+
+- [x] Twelve chromatic reference cards with eight-hole diagrams and note playback.
+- [x] Shankarabharanam and Mayamalavagowla filtering; optional upper Sa.
+- [ ] Live microphone with active-card highlighting.
+- [ ] Per-card tuning indicators.
+- [ ] Target-note practice.
+- [ ] Personalized fingering calibration and browser storage.
+- [ ] Sequential Sarali Varisai exercises.
+
+The chart presents standard reference patterns to test, not confirmed fingerings for every note.
