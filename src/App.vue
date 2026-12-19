@@ -1,6 +1,54 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import ToneButton from './ToneButton.vue'
+import { TonePlayer, toneKey, type Pitch, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
+
+const player = new TonePlayer()
+const playing = ref<number | null>(null)
+const playingName = ref('')
+const toneSound = ref<ToneSound>('pure')
+const volume = ref(60)
+const audioError = ref('')
+let audioRequest = 0
+function stopTone() {
+  audioRequest++
+  player.stop()
+  playing.value = null
+  playingName.value = ''
+}
+async function toggleTone(pitch: Pitch) {
+  if (playing.value === pitch.frequency) {
+    stopTone()
+    return
+  }
+  const request = ++audioRequest
+  playing.value = pitch.frequency
+  playingName.value = pitch.name
+  audioError.value = ''
+  try {
+    await player.play(pitch.frequency, toneSound.value, volume.value / 100, () => {
+      if (request === audioRequest) {
+        playing.value = null
+        playingName.value = ''
+      }
+    })
+  } catch {
+    if (request === audioRequest) {
+      stopTone()
+      audioError.value = 'Cannot play audio. Check your browser audio settings and try again.'
+    }
+  }
+}
+provide(toneKey, { playing, toggle: toggleTone })
+watch([toneSound, volume], stopTone)
+onUnmounted(stopTone)
+const fixedF = noteAt(5, 4, 0)
+const fixedFSharp = noteAt(5, 4, 1)
+const fixedG = noteAt(5, 4, 2)
+const fixedF5 = noteAt(5, 4, 12)
+const fixedBFlat = noteAt(10, 4, 0)
+const fixedB = noteAt(11, 4, 0)
 
 const buildCommit = document.querySelector('meta[name="build-commit"]')?.getAttribute('content') || 'local'
 const lessons = [
@@ -47,6 +95,8 @@ const riExample = computed(() => [0, 1, 2].map(offset => ({
   ...noteAt(tonic.value, octave.value, offset),
 })))
 const pa = computed(() => noteAt(tonic.value, octave.value, 7))
+const upperSa = computed(() => noteAt(tonic.value, octave.value, 12))
+watch([tonic, octave, activeLesson], stopTone)
 </script>
 
 <template>
@@ -75,27 +125,36 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <h1 id="lesson-title" tabindex="-1">{{ currentLesson.title }}</h1>
         <p class="lead">{{ currentLesson.intro }}</p>
       </section>
+      <div class="audio-controls" aria-label="Reference sound settings">
+        <div class="audio-settings">
+          <label>Sound <select v-model="toneSound" aria-label="Reference sound"><option value="pure">Pure tone</option><option value="flute">Flute-like</option></select></label>
+          <label class="volume-setting">Volume <input v-model.number="volume" type="range" min="0" max="100" step="5" :aria-valuetext="volume + '%'" aria-label="Reference volume"></label>
+        </div>
+        <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
+        <p v-else class="audio-hint">Use the play buttons beside notes to hear them.</p>
+      </div>
+      <p v-if="audioError" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
         <div class="sound-example">
-          <div><span>Lower pitch</span><strong>F4</strong><span>349.23 Hz</span></div>
+          <div><span>Lower pitch</span><strong>F4</strong><span>349.23 Hz</span><ToneButton :pitch="fixedF" /></div>
           <div class="sound-arrow"><span>Pitch increases</span><span aria-hidden="true">→</span></div>
-          <div><span>Higher pitch</span><strong>G4</strong><span>392.00 Hz</span></div>
+          <div><span>Higher pitch</span><strong>G4</strong><span>392.00 Hz</span><ToneButton :pitch="fixedG" /></div>
         </div>
         <dl class="terms-grid">
           <div><dt>Pitch</dt><dd>How high or low a sound is. A low flute note sounds deep; a high note sounds higher and lighter. Pitch is different from loudness: a note can be high and still be quiet.</dd></div>
-          <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates 392 times per second, its frequency is 392 Hz. Faster vibrations generally mean a higher pitch.</dd></div>
-          <div><dt>Western note names (F4, G4)</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, F5 is a higher version of F4.</dd></div>
-          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). F♯ (F sharp) is one step above F; G is two steps above F. B♭ (B flat) is one step below B.</dd></div>
-          <div><dt>Octave and sthayi</dt><dd>Play F4, then a higher F (F5). They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
+          <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates 392 times per second, its frequency is 392 Hz. <ToneButton :pitch="fixedG" compact /> Faster vibrations generally mean a higher pitch.</dd></div>
+          <div><dt>Western note names (F4, G4)</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, F5 <ToneButton :pitch="fixedF5" compact /> is a higher version of F4 <ToneButton :pitch="fixedF" compact />.</dd></div>
+          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). F♯ (F sharp) <ToneButton :pitch="fixedFSharp" compact /> is one step above F <ToneButton :pitch="fixedF" compact />; G <ToneButton :pitch="fixedG" compact /> is two steps above F. B♭ (B flat) <ToneButton :pitch="fixedBFlat" compact /> is one step below B <ToneButton :pitch="fixedB" compact />.</dd></div>
+          <div><dt>Octave and sthayi</dt><dd>Play F4 <ToneButton :pitch="fixedF" compact />, then a higher F (F5) <ToneButton :pitch="fixedF5" compact />. They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
         </dl>
         <div class="concept"><b>Try it:</b> Play any steady note, then uncover one finger hole while playing. Notice how the pitch changes. If you use a tuner, watch the frequency change too.</div>
       </section>
       <section v-if="activeLesson === 'swaras'" id="carnatic-terms">
         <h2>Carnatic terms</h2>
         <dl class="terms-grid">
-          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. If your flute's home note is F4, then F4 is your Sa (about 349.23 Hz on a tuner).</dd></div>
+          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. If your flute's home note is F4, then F4 is your Sa (about 349.23 Hz on a tuner). <ToneButton :pitch="fixedF" compact /></dd></div>
           <div><dt>Swara</dt><dd>A Carnatic musical note, named according to its position from Sa and how it is used in a melody. The seven basic names are Sa, Ri, Ga, Ma, Pa, Dha and Ni. They are like the syllables Do, Re, Mi, and so on.</dd></div>
-          <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. Some differently named swaras can sit at the same place.</dd></div>
+          <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. <ToneButton :pitch="fixedG" compact /> Some differently named swaras can sit at the same place.</dd></div>
           <div><dt>Raga</dt><dd>A way of making a melody using particular swaras and particular ways of moving between them. Two ragas may even use the same notes but sound different because of how those notes are played.</dd></div>
           <div><dt>Shruti and gamaka</dt><dd>During practice, shruti commonly means the reference pitch you tune to. A gamaka is a movement or ornament in a note, such as a controlled pitch slide or oscillation. You'll learn these after the basics.</dd></div>
         </dl>
@@ -107,7 +166,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           <article v-for="family in families" :key="family.syllable" class="family">
             <strong>{{ family.syllable }}</strong>
             <span>{{ family.name }}</span>
-            <small>{{ family.count }} {{ family.count === 1 ? 'form' : 'forms' }}</small>
+            <small>{{ family.count }} {{ family.count === 1 ? 'form' : 'forms' }}</small><ToneButton v-if="family.syllable === 'Sa'" :pitch="riExample[0]" compact /><ToneButton v-else-if="family.syllable === 'Pa'" :pitch="pa" compact />
           </article>
         </div>
         <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of names share the same basic pitch position.</div>
@@ -120,13 +179,13 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           <table>
             <thead><tr><th scope="col">Chosen Sa</th><th scope="col">Sound on flute</th><th scope="col">Distance from Sa</th><th scope="col">Possible swara</th></tr></thead>
             <tbody>
-              <tr><td>F4 (349.23 Hz)</td><td>G4 (392.00 Hz)</td><td>2 semitones</td><td><strong>R₂ or G₁</strong></td></tr>
-              <tr><td>G4 (392.00 Hz)</td><td>G4 (392.00 Hz)</td><td>0 semitones</td><td><strong>S</strong></td></tr>
+              <tr><td>F4 (349.23 Hz) <ToneButton :pitch="fixedF" compact /></td><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>2 semitones</td><td><strong>R₂ or G₁</strong></td></tr>
+              <tr><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>0 semitones</td><td><strong>S</strong></td></tr>
             </tbody>
           </table>
         </div>
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
-        <p>Keep Sa at F. In the raga Shankarabharanam, the G pitch is named R₂ (a form of Ri). In the raga Ganamurti, F♯ is already used as Ri (R₁), so the G pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
+        <p>Keep Sa at F. In the raga Shankarabharanam, the G pitch <ToneButton :pitch="fixedG" compact /> is named R₂ (a form of Ri). In the raga Ganamurti, F♯ <ToneButton :pitch="fixedFSharp" compact /> is already used as Ri (R₁), so the G pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
         <p class="fine">You can use the same basic finger position for the two names. When playing a raga, small changes of pitch and expressive movements may differ. The tuner only tells you the pitch; it cannot tell you which raga you are playing.</p>
         <a class="terms-link" href="#swara-reference">Try changing Sa in the swara reference →</a>
       </section>
@@ -148,12 +207,12 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
               <tr v-for="pos in positions" :key="pos.offset" :class="{ 'shared-pitch': pos.entries.length > 1 }">
                 <th scope="row"><span v-for="entry in pos.entries" :key="entry.symbol" class="swara-symbol">{{ entry.symbol }}</span></th>
                 <td><span v-for="entry in pos.entries" :key="entry.symbol" class="swara-full-name">{{ entry.name }}</span></td>
-                <td>{{ pos.name }}</td><td class="numeric">{{ pos.offset }}</td><td class="numeric">{{ pos.frequency.toFixed(2) }}</td>
+                <td><span class="pitch-cell">{{ pos.name }} <ToneButton :pitch="pos" compact /></span></td><td class="numeric">{{ pos.offset }}</td><td class="numeric">{{ pos.frequency.toFixed(2) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ noteAt(tonic, octave, 12).name }} ({{ noteAt(tonic, octave, 12).frequency.toFixed(2) }} Hz), one octave above {{ tonicLabel }}.</p>
+        <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ upperSa.name }} ({{ upperSa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="upperSa" compact />, one octave above {{ tonicLabel }}.</p>
         <p class="fine">These frequencies match the usual piano and digital tuner settings (A4 = 440 Hz). The exact pitch of a Carnatic note may vary slightly depending on how it is played.</p>
       </section>
       <section v-if="activeLesson === 'flute-practice'" id="flute" class="panel">
@@ -161,7 +220,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <p>On many Carnatic bamboo flutes, you can play Sa by covering the first two finger holes nearest your mouth. Lift the second finger to try R₂. Check these notes with a tuner, because your flute may be different.</p>
         <div class="flute-examples">
           <article v-for="(pitch,i) in riExample" :key="pitch.symbol">
-            <div class="example-title"><b>{{ pitch.symbol }}</b><span>{{ pitch.name }} · {{ pitch.frequency.toFixed(2) }} Hz</span></div>
+            <div class="example-title"><b>{{ pitch.symbol }}</b><span>{{ pitch.name }} · {{ pitch.frequency.toFixed(2) }} Hz</span><ToneButton :pitch="pitch" compact /></div>
             <div class="flute" role="img" :aria-label="['First two holes closed; remaining holes open', 'First hole closed, second partly covered; remaining holes open', 'First hole closed; remaining holes open'][i]">
               <span class="blow-hole"></span><span v-for="hole in 8" :key="hole" class="hole" :class="{ closed: hole === 1 || (hole === 2 && i === 0), partial: hole === 2 && i === 1 }"></span>
             </div>
@@ -174,9 +233,9 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
       <section v-if="activeLesson === 'flute-practice'" id="practice">
         <h2>Try it on your flute</h2>
         <ol class="practice">
-          <li><b>Find Sa.</b> Hold a steady sound for a few seconds. Check whether your tuner reads {{ tonicLabel }} (or a different octave).</li>
-          <li><b>Locate Pa.</b> Aim for {{ pa.name }} ({{ pa.frequency.toFixed(2) }} Hz), seven semitones above Sa.</li>
-          <li><b>Find two Ri variants.</b> Move gradually from {{ riExample[0].name }} to {{ riExample[2].name }} and aim for {{ riExample[1].name }} between them.</li>
+          <li><b>Find Sa.</b> Hold a steady sound for a few seconds. Check whether your tuner reads {{ tonicLabel }} <ToneButton :pitch="riExample[0]" compact /> (or a different octave).</li>
+          <li><b>Locate Pa.</b> Aim for {{ pa.name }} ({{ pa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="pa" compact />, seven semitones above Sa.</li>
+          <li><b>Find two Ri variants.</b> Move gradually from {{ riExample[0].name }} <ToneButton :pitch="riExample[0]" compact /> to {{ riExample[2].name }} <ToneButton :pitch="riExample[2]" compact /> and aim for {{ riExample[1].name }} <ToneButton :pitch="riExample[1]" compact /> between them.</li>
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
       </section>
@@ -298,5 +357,25 @@ footer summary { cursor: pointer; font-size: 14px; color: var(--muted); }
   .lesson-nav-copy small { display: none; }
   .lesson-pagination { gap: 8px; }
   .lesson-pagination a { padding: 12px 10px; font-size: 13px; }
+}
+.audio-controls {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 26px;
+  font-size: 13px;
+}
+.audio-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; }
+.audio-settings label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; }
+.audio-settings select { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 5px; background: white; padding: 5px 7px; }
+.volume-setting input { width: 84px; accent-color: var(--teal); }
+.audio-hint { margin: 0; color: var(--muted); font-size: 12px; }
+.audio-now { display: flex; align-items: center; gap: 9px; color: var(--teal); font-weight: 650; }
+.audio-now button { background: white; color: var(--teal); border: 1px solid #bcd8d0; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.audio-error { font-size: 13px; color: #a52b23; }
+.pitch-cell { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sound-example .tone-button { margin-top: 4px; }
+@media (max-width: 600px) {
+  .audio-controls { padding: 9px 10px; gap: 6px; }
+  .audio-settings { gap: 9px; }
+  .volume-setting input { width: 65px; }
 }
 </style>
