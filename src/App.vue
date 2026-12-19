@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
 import PitchDetector from './PitchDetector.vue'
+import MyFlute from './MyFlute.vue'
+import { myFlute } from './fluteAcoustics'
 import { TonePlayer, toneKey, type Pitch, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
@@ -56,6 +58,7 @@ const lessons = [
   { id: 'sound', title: 'Sound and pitch', description: 'Frequency, note names and octaves.', intro: 'Begin with the sounds your flute makes. You do not need to know any music theory.' },
   { id: 'swaras', title: 'Sa and swaras', description: 'Understand Carnatic note names.', intro: 'Now that you understand pitch, learn how Carnatic music names notes around a starting note called Sa.' },
   { id: 'swara-reference', title: 'Swara reference', description: 'Look up notes for your scale.', intro: 'Use this table whenever you need to look up a swara or its matching note on a tuner.' },
+  { id: 'my-flute', title: 'My flute', description: 'Measurements, acoustics and F5 Sa.', intro: 'Understand your own bamboo flute and the physics behind its pitch.' },
   { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
   { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
 ] as const
@@ -84,8 +87,9 @@ async function handleHashChange() {
 onMounted(() => window.addEventListener('hashchange', handleHashChange))
 onUnmounted(() => window.removeEventListener('hashchange', handleHashChange))
 
-const tonic = ref(5)
-const octave = ref(4)
+const tonic = ref<number>(myFlute.tonic)
+const octave = ref<number>(myFlute.octave)
+function useMySa() { tonic.value = myFlute.tonic; octave.value = myFlute.octave }
 const tonicLabel = computed(() => noteAt(tonic.value, octave.value, 0).name)
 const positions = computed(() => Array.from({ length: 12 }, (_, offset) => ({
   offset,
@@ -154,7 +158,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <section v-if="activeLesson === 'swaras'" id="carnatic-terms">
         <h2>Carnatic terms</h2>
         <dl class="terms-grid">
-          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. If your flute's home note is F4, then F4 is your Sa (about 349.23 Hz on a tuner). <ToneButton :pitch="fixedF" compact /></dd></div>
+          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. On your flute, F5 is the working home note (about 698.46 Hz on a tuner). <ToneButton :pitch="fixedF5" compact /> Other instruments may use a different Sa.</dd></div>
           <div><dt>Swara</dt><dd>A Carnatic musical note, named according to its position from Sa and how it is used in a melody. The seven basic names are Sa, Ri, Ga, Ma, Pa, Dha and Ni. They are like the syllables Do, Re, Mi, and so on.</dd></div>
           <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. <ToneButton :pitch="fixedG" compact /> Some differently named swaras can sit at the same place.</dd></div>
           <div><dt>Raga</dt><dd>A way of making a melody using particular swaras and particular ways of moving between them. Two ragas may even use the same notes but sound different because of how those notes are played.</dd></div>
@@ -217,6 +221,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ upperSa.name }} ({{ upperSa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="upperSa" compact />, one octave above {{ tonicLabel }}.</p>
         <p class="fine">These frequencies match the usual piano and digital tuner settings (A4 = 440 Hz). The exact pitch of a Carnatic note may vary slightly depending on how it is played.</p>
       </section>
+      <MyFlute v-if="activeLesson === 'my-flute'" :selected-sa="tonicLabel" @use-my-sa="useMySa" />
       <section v-if="activeLesson === 'flute-practice'" id="flute" class="panel">
         <h2>Finding Sa and Ri</h2>
         <p>On many Carnatic bamboo flutes, you can play Sa by covering the first two finger holes nearest your mouth. Lift the second finger to try R₂. Check these notes with a tuner, because your flute may be different.</p>
