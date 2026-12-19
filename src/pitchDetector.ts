@@ -2,6 +2,27 @@ import { noteAt, swaras } from './swaras.ts'
 
 export type PitchEstimate = { frequency: number; confidence: number }
 
+/** Hann-windowed spectral amplitude; nearby bins help reject leakage/noise. */
+function spectralAmplitude(samples: Float32Array, sampleRate: number, frequency: number) {
+  let real = 0
+  let imag = 0
+  const omega = 2 * Math.PI * frequency / sampleRate
+  for (let i = 0; i < samples.length; i++) {
+    const value = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (samples.length - 1)))
+    real += value * Math.cos(omega * i)
+    imag += value * Math.sin(omega * i)
+  }
+  return 4 * Math.hypot(real, imag) / (samples.length - 1)
+}
+
+function refinedLag(difference: Float32Array, lag: number) {
+  const left = difference[lag - 1]
+  const middle = difference[lag]
+  const right = difference[lag + 1]
+  const curvature = left + right - 2 * middle
+  return lag + (curvature > 0 ? Math.max(-0.5, Math.min(0.5, (left - right) / (2 * curvature))) : 0)
+}
+
 /** YIN-style periodicity detector for one steady note, not chords or speech. */
 export function detectPitch(samples: Float32Array, sampleRate: number): PitchEstimate | null {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0 || samples.length < 128) return null
@@ -14,7 +35,8 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
   mean /= samples.length
   let power = 0
   for (const v of samples) power += (v - mean) ** 2
-  if (Math.sqrt(power / samples.length) < 0.005) return null
+  const rms = Math.sqrt(power / samples.length)
+  if (rms < 0.005) return null
 
   const difference = new Float32Array(maxLag + 1)
   const normalized = new Float32Array(maxLag + 1)
@@ -41,12 +63,35 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
     best++
   }
   if (best >= maxLag || normalized[best] >= threshold) return null
-  const left = difference[best - 1]
-  const middle = difference[best]
-  const right = difference[best + 1]
-  const curvature = left + right - 2 * middle
-  const adjustment = curvature > 0 ? Math.max(-0.5, Math.min(0.5, (left - right) / (2 * curvature))) : 0
-  const frequency = sampleRate / (best + adjustment)
+  // A strong second harmonic can produce an early minimum at half the true period.
+  // Only choose the longer period when it fits better AND odd harmonics of the
+  // lower candidate are present. Pure high notes must not be shifted down.
+  const doubled = 2 * refinedLag(difference, best)
+  if (doubled < maxLag) {
+    const radius = Math.max(2, Math.ceil(doubled * 0.025))
+    let candidate = Math.max(best + 1, Math.floor(doubled) - radius)
+    const end = Math.min(maxLag - 1, Math.ceil(doubled) + radius)
+    for (let lag = candidate + 1; lag <= end; lag++) {
+      if (normalized[lag] < normalized[candidate]) candidate = lag
+    }
+    const improvement = normalized[best] - normalized[candidate]
+    if (improvement > Math.max(0.0001, 0.07 * normalized[best])) {
+      const lower = sampleRate / refinedLag(difference, candidate)
+      const binOffset = 3 * sampleRate / samples.length
+      const oddEvidence = [1, 3, 5].some(harmonic => {
+        const f = harmonic * lower
+        if (f - binOffset <= 0 || f + binOffset >= sampleRate / 2) return false
+        const amplitude = spectralAmplitude(samples, sampleRate, f)
+        const background = Math.max(
+          spectralAmplitude(samples, sampleRate, f - binOffset),
+          spectralAmplitude(samples, sampleRate, f + binOffset),
+        )
+        return amplitude > Math.max(0.018 * rms, 3 * background)
+      })
+      if (oddEvidence) best = candidate
+    }
+  }
+  const frequency = sampleRate / refinedLag(difference, best)
   if (frequency < 80 || frequency > 2500 || !Number.isFinite(frequency)) return null
   return { frequency, confidence: 1 - normalized[best] }
 }

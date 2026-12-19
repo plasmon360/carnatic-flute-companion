@@ -55,3 +55,39 @@ test('cents are signed and nearest reference is correctly chosen', () => {
   assert.ok(Math.abs(flat.cents + 20) < 0.001)
   assert.equal(describePitch(0, 5, 4), null)
 })
+
+function harmonicSignal(frequency: number, sampleRate: number, fundamental: number, second: number, third = 0, noise = 0) {
+  let seed = 739391
+  return Float32Array.from({ length: 4096 }, (_, i) => {
+    const phase = 2 * Math.PI * frequency * i / sampleRate
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return fundamental * Math.sin(phase) + second * Math.sin(2 * phase + 0.4) + third * Math.sin(3 * phase + 0.8) + noise * (seed / 4294967296 - 0.5)
+  })
+}
+
+test('a stronger second harmonic does not make a true F4 read as F5', () => {
+  for (const rate of [44100, 48000]) {
+    for (const [base, fundamental, second, third, noise] of [
+      [349.228, 0.025, 0.25, 0.008, 0],
+      [349.228, 0.008, 0.25, 0.002, 0],
+      [392, 0.012, 0.22, 0.006, 0.01],
+      [261.626, 0, 0.23, 0.025, 0.004],
+    ]) {
+      const result = detectPitch(harmonicSignal(base, rate, fundamental, second, third, noise), rate)
+      assert.ok(result, `no estimate for ${base}`)
+      assert.ok(Math.abs(1200 * Math.log2(result.frequency / base)) < 6, `expected ${base}, got ${result.frequency}`)
+    }
+  }
+})
+
+test('a genuine high note stays high when there is no evidence of a lower fundamental', () => {
+  for (const rate of [44100, 48000]) {
+    for (const freq of [349.228, 698.456, 783.991, 1396.91]) {
+      for (const signal of [waveform(freq, rate), harmonicSignal(freq, rate, 0.18, 0.07, 0.03, 0.008)]) {
+        const result = detectPitch(signal, rate)
+        assert.ok(result)
+        assert.ok(Math.abs(1200 * Math.log2(result.frequency / freq)) < 6, `expected ${freq}, got ${result.frequency}`)
+      }
+    }
+  }
+})
