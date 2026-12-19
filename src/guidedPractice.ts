@@ -1,0 +1,101 @@
+import { fingeringCards, type RagaId } from './fingeringChart.ts'
+
+export type PracticeRaga = Exclude<RagaId, 'all'>
+export const exercises = [
+  { id: 'sa', name: 'Steady Sa', degrees: [0,0,0] },
+  { id: 'two', name: 'Sa and Ri', degrees: [0,1,0,1] },
+  { id: 'three', name: 'Three-note pattern', degrees: [0,1,2,0,1,2] },
+  { id: 'return', name: 'Up and back', degrees: [0,1,2,1,0] },
+  { id: 'five', name: 'Five-note ascent', degrees: [0,1,2,3,4] },
+] as const
+export type ExerciseId = typeof exercises[number]['id']
+export const holdMs = 1000
+export const tolerance = 25
+export function targets(raga: PracticeRaga, exercise: ExerciseId) {
+  const cards = fingeringCards(raga)
+  return exercises.find(e => e.id === exercise)!.degrees.map(d => cards[d])
+}
+export type NoteResult = { accuracy: number; intonation: number; stability: number; meanError: number; holdMs: number; acquisitionMs: number }
+export type PracticeResult = { date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
+const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)))
+const mean = (xs: number[]) => xs.reduce((a,b) => a+b,0)/xs.length
+
+export class PracticeSession {
+  index = 0
+  progress = 0
+  needsRelease = false
+  results: NoteResult[] = []
+  private previous: number | null = null
+  private releaseFrames = 0
+  private voiced = 0
+  private correct = 0
+  private samples: number[] = []
+  private holdStart = 0
+  private lastSample: number | null = null
+  private targetStart: number
+  readonly frequencies: readonly number[]
+  readonly started: number
+  constructor(frequencies: readonly number[], started: number) { this.frequencies = frequencies; this.started = started; this.targetStart = started }
+  get done() { return this.index >= this.frequencies.length }
+  sample(frequency: number | null, now: number) {
+    if (this.done || (this.lastSample !== null && now <= this.lastSample)) return
+    const gap = this.lastSample !== null && now - this.lastSample > 250
+    this.lastSample = now
+    const cents = frequency && Number.isFinite(frequency) && frequency > 0 ? 1200 * Math.log2(frequency / this.frequencies[this.index]) : null
+    if (this.needsRelease) {
+      this.releaseFrames = cents === null || Math.abs(cents) >= 50 ? this.releaseFrames + 1 : 0
+      if (this.releaseFrames >= 2) { this.needsRelease = false; this.previous = null }
+      return
+    }
+    // Do not penalize the tail of the previous accepted note while changing fingers.
+    if (this.previous !== null) {
+      if (frequency && Math.abs(1200 * Math.log2(frequency / this.previous)) < 50) return
+      this.previous = null
+    }
+    if (cents !== null) {
+      this.voiced++
+      if (Math.abs(cents) < 50) this.correct++
+    }
+    if (gap || cents === null || Math.abs(cents) > tolerance) {
+      this.samples = []
+      this.progress = 0
+    }
+    if (cents === null || Math.abs(cents) > tolerance) return
+    if (!this.samples.length) this.holdStart = now
+    this.samples.push(cents)
+    this.progress = Math.min(1, (now - this.holdStart) / holdMs)
+    if (this.progress < 1) return
+    const avg = mean(this.samples)
+    const deviation = Math.sqrt(mean(this.samples.map(c => (c-avg)**2)))
+    this.results.push({
+      accuracy: clamp(100 * this.correct / this.voiced),
+      intonation: clamp(100 - 2 * mean(this.samples.map(Math.abs))),
+      stability: clamp(100 - 4 * deviation),
+      meanError: Math.round(avg * 10) / 10,
+      holdMs: now - this.holdStart,
+      acquisitionMs: this.holdStart - this.targetStart,
+    })
+    const previous = this.frequencies[this.index++]
+    this.needsRelease = !this.done && previous === this.frequencies[this.index]
+    this.previous = this.done ? null : previous
+    this.releaseFrames = 0
+    this.targetStart = now
+    this.progress = this.done ? 1 : 0
+    this.voiced = this.correct = 0
+    this.samples = []
+  }
+  result(raga: PracticeRaga, exercise: ExerciseId, now: number, date = new Date().toISOString()): PracticeResult {
+    if (!this.done || !this.results.length) throw new Error('Session incomplete')
+    const accuracy = clamp(mean(this.results.map(n => n.accuracy)))
+    const intonation = clamp(mean(this.results.map(n => n.intonation)))
+    const stability = clamp(mean(this.results.map(n => n.stability)))
+    return { date, raga, exercise, notes: [...this.results], accuracy, intonation, stability, score: clamp(.4*accuracy+.35*intonation+.25*stability), durationMs: now-this.started }
+  }
+}
+export const historyKey = 'carnatic-flute-practice-v1'
+export function readHistory(storage: Pick<Storage, 'getItem'>): PracticeResult[] {
+  try {
+    const value = JSON.parse(storage.getItem(historyKey) ?? '[]')
+    return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.score) && Number.isFinite(x.durationMs) && Array.isArray(x.notes) && exercises.some(e => e.id === x.exercise) && ['shankarabharanam','mayamalavagowla'].includes(x.raga)) : []
+  } catch { return [] }
+}

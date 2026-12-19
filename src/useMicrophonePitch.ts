@@ -1,7 +1,7 @@
 import { onUnmounted, ref } from 'vue'
 import { detectPitch } from './pitchDetector'
 
-export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false) {
+export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number) => void) {
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
   const frequency = ref<number | null>(null)
   const message = ref('')
@@ -76,6 +76,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         if (!estimate) {
           recent = []
           frequency.value = null
+          onSample?.(null, performance.now())
           return
         }
         const last = recent.at(-1)
@@ -84,6 +85,8 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         if (recent.length > 3) recent.shift()
         const sorted = [...recent].sort((a, b) => a - b)
         frequency.value = sorted[Math.floor(sorted.length / 2)]
+        onSample?.(estimate.frequency, performance.now())
+        if (id !== session) return
         // Keep the last stable reading available after the note ends.
         if (!includeDiagnostics || recent.length < 3) return
         analyser.getFloatFrequencyData(spectrum)

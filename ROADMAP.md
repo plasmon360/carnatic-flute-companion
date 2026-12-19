@@ -26,3 +26,12 @@ Review each feature with the learner before beginning the next one. Use F5 as th
 - [ ] Sequential Sarali Varisai exercises.
 
 The chart presents standard reference patterns to test, not confirmed fingerings for every note.
+
+## Guided practice
+
+- [x] Self-paced Sa, Ri, Ga and five-note exercises for both ragas.
+- [x] Automatic progression after one second within ±25 cents; repeat notes require release.
+- [x] Beginner note accuracy, intonation and pitch stability scores.
+- [x] Local browser history for the latest 100 completed sessions.
+- [x] Record successful hold duration and time until steady pitch without scoring timing.
+- [ ] Metronome, rhythm accuracy and traditional Sarali Varisai.
