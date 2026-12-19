@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { families, namesAt, noteAt, pitchNames, swaras } from './swaras'
+import { families, noteAt, pitchNames, swaras } from './swaras'
 
 const tonic = ref(5)
 const octave = ref(4)
-const selected = ref(0)
-const selectedPitch = computed(() => noteAt(tonic.value, octave.value, selected.value))
 const tonicLabel = computed(() => noteAt(tonic.value, octave.value, 0).name)
-const positions = computed(() => Array.from({ length: 13 }, (_, offset) => ({
-  offset, names: namesAt(offset), ...noteAt(tonic.value, octave.value, offset),
+const positions = computed(() => Array.from({ length: 12 }, (_, offset) => ({
+  offset,
+  entries: swaras.filter(s => s.offset === offset),
+  ...noteAt(tonic.value, octave.value, offset),
 })))
-const selectedNames = computed(() => selected.value === 12
-  ? [{ symbol: 'S′', name: 'Upper Shadjam' }]
-  : swaras.filter(s => s.offset === selected.value))
 const riExample = computed(() => [0, 1, 2].map(offset => ({
   symbol: ['S', 'R₁', 'R₂'][offset],
   ...noteAt(tonic.value, octave.value, offset),
@@ -38,8 +35,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <a href="#terms">Music terminology</a>
         <a href="#pitch-vs-swara">Pitch vs. swara</a>
         <a href="#families">Seven basic swaras</a>
-        <a href="#explorer">Pitch explorer</a>
-        <a href="#reference">All 16 swaras</a>
+        <a href="#reference">Swara reference</a>
         <a href="#flute">On your flute</a>
         <a href="#practice">Practice</a>
       </nav>
@@ -81,7 +77,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
         <p>With Sa at F, both occupy the same nominal swarasthana (G). In Shankarabharanam, this position is called R₂. In Ganamurti, the same position is called G₁ because that raga already uses R₁ (F♯) as its Ri.</p>
         <p class="fine">The basic steady-note pitch and fingering may match; the actual intonation and gamakas can vary. A tuner measures frequency, not the raga or swara's musical function.</p>
-        <a class="terms-link" href="#explorer">Try changing Sa in the pitch explorer →</a>
+        <a class="terms-link" href="#reference">Try changing Sa in the swara reference →</a>
       </section>
       <section id="families">
         <h2>Seven basic swaras</h2>
@@ -95,41 +91,31 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
         </div>
         <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of swara names share the same nominal pitch.</div>
       </section>
-      <section id="explorer" class="panel explorer">
+      <section id="reference" class="panel swara-reference">
         <div class="section-header">
-          <div><h2>Explore pitch positions</h2><p>Select a position to see its swara names and tuning reference.</p></div>
+          <div>
+            <h2>Swara reference</h2>
+            <p>All sixteen named swaras, grouped by their twelve distinct pitch positions. Change Sa or the octave to update every Western note and frequency.</p>
+          </div>
           <div class="controls">
             <label>Sa<select v-model.number="tonic" aria-label="Sa note"><option v-for="(name, i) in pitchNames" :key="name" :value="i">{{ name }}</option></select></label>
             <label>Octave<select v-model.number="octave" aria-label="Sa octave"><option v-for="n in [3,4,5]" :key="n" :value="n">{{ n }}</option></select></label>
           </div>
         </div>
-        <div class="pitch-strip" aria-label="Chromatic pitch positions">
-          <button v-for="pos in positions" :key="pos.offset" type="button" :class="{ active: selected === pos.offset, fixed: pos.offset === 0 || pos.offset === 7 || pos.offset === 12 }" :aria-pressed="selected === pos.offset" @click="selected = pos.offset">
-            <span class="offset">{{ pos.offset }}</span><b>{{ pos.note }}</b><span class="symbols">{{ pos.names.join(' / ') }}</span>
-          </button>
-        </div>
-        <div class="pitch-detail" aria-live="polite">
-          <div class="pitch-identity"><span class="muted">Selected pitch</span><strong>{{ selectedPitch.name }}</strong><span>{{ selectedPitch.frequency.toFixed(2) }} Hz</span></div>
-          <div class="pitch-names"><span class="muted">Carnatic swara{{ selectedNames.length > 1 ? 's' : '' }}</span><div v-for="entry in selectedNames" :key="entry.symbol"><b>{{ entry.symbol }}</b> {{ entry.name }}</div><small v-if="selectedNames.length > 1">Same nominal pitch position. The name depends on the swara’s role in the raga.</small></div>
-          <div class="pitch-distance"><span class="muted">From Sa</span><strong>{{ selected }} semitone{{ selected === 1 ? '' : 's' }}</strong></div>
-        </div>
-        <p class="fine">Frequencies use the Western equal-tempered reference A4 = 440 Hz. Actual Carnatic intonation can differ; use this as a tuner guide rather than a rule for gamakas.</p>
-      </section>
-      <section id="reference">
-        <h2>All 16 swaras</h2>
-        <p>Sa = {{ tonicLabel }}. Choose any row or pitch position to highlight its corresponding note.</p>
-        <div class="table-scroll">
+        <div class="table-scroll reference-table">
           <table>
-            <thead><tr><th scope="col">Swara</th><th scope="col">Full name</th><th scope="col">Western note</th><th scope="col" class="numeric">Semitones</th><th scope="col" class="numeric">Frequency (Hz)</th></tr></thead>
+            <thead><tr><th scope="col">Swara</th><th scope="col">Full name</th><th scope="col">Western note</th><th scope="col" class="numeric">Semitones from Sa</th><th scope="col" class="numeric">Frequency (Hz)</th></tr></thead>
             <tbody>
-              <tr v-for="s in swaras" :key="s.symbol" :class="{ highlighted: s.offset === selected }">
-                <th scope="row"><button type="button" class="table-note" :aria-pressed="s.offset === selected" @click="selected = s.offset">{{ s.symbol }}</button></th>
-                <td>{{ s.name }}</td><td>{{ noteAt(tonic, octave, s.offset).name }}</td><td class="numeric">{{ s.offset }}</td><td class="numeric">{{ noteAt(tonic, octave, s.offset).frequency.toFixed(2) }}</td>
+              <tr v-for="pos in positions" :key="pos.offset" :class="{ 'shared-pitch': pos.entries.length > 1 }">
+                <th scope="row"><span v-for="entry in pos.entries" :key="entry.symbol" class="swara-symbol">{{ entry.symbol }}</span></th>
+                <td><span v-for="entry in pos.entries" :key="entry.symbol" class="swara-full-name">{{ entry.name }}</span></td>
+                <td>{{ pos.name }}</td><td class="numeric">{{ pos.offset }}</td><td class="numeric">{{ pos.frequency.toFixed(2) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="fine">Equivalent nominal pitch pairs: R₂/G₁, R₃/G₂, D₂/N₁ and D₃/N₂. Upper Sa repeats the tonic an octave higher. For {{ tonicLabel }} this is {{ noteAt(tonic, octave, 12).name }}.</p>
+        <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names sharing one nominal pitch. Upper Sa is {{ noteAt(tonic, octave, 12).name }} ({{ noteAt(tonic, octave, 12).frequency.toFixed(2) }} Hz), one octave above {{ tonicLabel }}.</p>
+        <p class="fine">The frequencies use Western equal temperament with A4 = 440 Hz. Actual Carnatic intonation and gamakas can differ.</p>
       </section>
       <section id="flute" class="panel">
         <h2>What this means on your Carnatic flute</h2>
@@ -210,5 +196,32 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
 @media (max-width: 600px) {
   .terms-grid { grid-template-columns: 1fr; gap: 8px; }
   .terms-grid > div { padding: 13px; }
+}
+.reference-table {
+  margin-top: 20px;
+}
+.reference-table table {
+  min-width: 625px;
+}
+.reference-table .shared-pitch {
+  background: var(--pale);
+}
+.swara-symbol, .swara-full-name {
+  display: block;
+  line-height: 1.6;
+}
+.swara-symbol {
+  color: var(--teal);
+  font-weight: 700;
+}
+.shared-key {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -1px;
+  border: 1px solid #c4dcd4;
+  background: var(--pale);
+  border-radius: 2px;
 }
 </style>
