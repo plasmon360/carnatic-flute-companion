@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
+const buildCommit = document.querySelector('meta[name="build-commit"]')?.getAttribute('content') || 'local'
 const tonic = ref(5)
 const octave = ref(4)
 const tonicLabel = computed(() => noteAt(tonic.value, octave.value, 0).name)
@@ -45,26 +46,28 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
       <section class="intro">
         <p class="eyebrow">Lesson 1 · Foundations</p>
         <h1>Understand the swara system</h1>
-        <p class="lead">Start with the language of music, then learn how Carnatic notes are named and played on the bamboo flute.</p>
+        <p class="lead">Learn what a musical note is, how Carnatic music names its notes, and what that means when you play your flute.</p>
       </section>
       <section id="terms">
         <h2>Start here: Music terminology</h2>
+        <p>You do not need any music theory to begin. Pick up your flute, make a steady sound, and think about whether it sounds high or low.</p>
         <dl class="terms-grid">
-          <div><dt>Frequency (Hz)</dt><dd>A physical measurement of how often a sound wave vibrates per second. A vibration repeating 392 times each second has a frequency of 392 Hz.</dd></div>
-          <div><dt>Pitch</dt><dd>How high or low a sound is perceived. A flute tone with a higher fundamental frequency generally sounds higher in pitch. For example, G4 is higher than F4.</dd></div>
-          <div><dt>Sa (Shadjam) / tonic</dt><dd>The reference note in Carnatic music. The performer chooses Sa to suit their instrument or voice. On this website we start with F4 (about 349.23 Hz).</dd></div>
-          <div><dt>Swara</dt><dd>A musical note understood relative to Sa and its role in a raga. Sa, Ri, Ga, Ma, Pa, Dha and Ni are the seven basic swara names. A swara is not tied to one absolute frequency.</dd></div>
-          <div><dt>Swarasthana</dt><dd>A specific pitch position relative to Sa. For example, R₂ is two semitones above Sa in our equal-tempered reference. Some swara names share a swarasthana.</dd></div>
-          <div><dt>Semitone</dt><dd>One of the twelve equal pitch steps in a Western equal-tempered octave. F to F♯ is one semitone; F to G is two. These steps are useful for comparing Carnatic swara positions with a chromatic tuner.</dd></div>
-          <div><dt>Octave and sthayi</dt><dd>An octave is the interval between a note and its next higher equivalent, where the frequency doubles. F4 and F5 are one octave apart; both are Sa if F is your tonic. Sthayi refers to the register, such as middle or upper.</dd></div>
-          <div><dt>Raga</dt><dd>A framework for melody that includes particular swaras, characteristic phrases, note movements and ornamentation. It is more than just a scale.</dd></div>
+          <div><dt>Pitch</dt><dd>How high or low a sound is. A low flute note sounds deep; a high note sounds higher and lighter. Pitch is different from loudness: a note can be high and still be quiet.</dd></div>
+          <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates 392 times per second, its frequency is 392 Hz. Faster vibrations generally mean a higher pitch.</dd></div>
+          <div><dt>Western note names (F4, G4)</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, F5 is a higher version of F4.</dd></div>
+          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). F♯ (F sharp) is one step above F; G is two steps above F. B♭ (B flat) is one step below B.</dd></div>
+          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. If your flute's home note is F4, then F4 is your Sa (about 349.23 Hz on a tuner).</dd></div>
+          <div><dt>Swara</dt><dd>A Carnatic musical note, named according to its position from Sa and how it is used in a melody. The seven basic names are Sa, Ri, Ga, Ma, Pa, Dha and Ni. They are like the syllables Do, Re, Mi, and so on.</dd></div>
+          <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. Some differently named swaras can sit at the same place.</dd></div>
+          <div><dt>Octave and sthayi</dt><dd>Play F4, then a higher F (F5). They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
+          <div><dt>Raga</dt><dd>A way of making a melody using particular swaras and particular ways of moving between them. Two ragas may even use the same notes but sound different because of how those notes are played.</dd></div>
+          <div><dt>Shruti and gamaka</dt><dd>During practice, shruti commonly means the reference pitch you tune to. A gamaka is a movement or ornament in a note, such as a controlled pitch slide or oscillation. You'll learn these after the basics.</dd></div>
         </dl>
-        <p class="fine">Shruti (also spelled sruti) often refers to the tonic or tuning reference in practice; in Carnatic theory it can also refer to finer pitch distinctions. A gamaka is an expressive movement or ornament around a swara.</p>
       </section>
       <section id="pitch-vs-swara" class="panel">
         <h2>Pitch vs. swara: What's the difference?</h2>
-        <p><strong>Pitch tells us how high or low the sound is. Swara tells us how that musical note relates to Sa and functions in a raga.</strong></p>
-        <p>Imagine your chromatic tuner detects G4 (approximately 392 Hz). The pitch stays the same, but its swara identity depends on your reference note and the raga:</p>
+        <p><strong>Pitch is how high or low a sound is. A swara is the name we give that note in Carnatic music, based on our starting note (Sa) and the melody we are playing.</strong></p>
+        <p>Imagine you blow into your flute and a tuner (an app that tells you what note you are playing) shows G4. You have not changed your sound. But if you change which note you call Sa, the name of that swara can change:</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th scope="col">Chosen Sa</th><th scope="col">Sound on flute</th><th scope="col">Distance from Sa</th><th scope="col">Possible swara</th></tr></thead>
@@ -75,13 +78,13 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           </table>
         </div>
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
-        <p>With Sa at F, both occupy the same nominal swarasthana (G). In Shankarabharanam, this position is called R₂. In Ganamurti, the same position is called G₁ because that raga already uses R₁ (F♯) as its Ri.</p>
-        <p class="fine">The basic steady-note pitch and fingering may match; the actual intonation and gamakas can vary. A tuner measures frequency, not the raga or swara's musical function.</p>
+        <p>Keep Sa at F. In the raga Shankarabharanam, the G pitch is named R₂ (a form of Ri). In the raga Ganamurti, F♯ is already used as Ri (R₁), so the G pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
+        <p class="fine">You can use the same basic finger position for the two names. When playing a raga, small changes of pitch and expressive movements may differ. The tuner only tells you the pitch; it cannot tell you which raga you are playing.</p>
         <a class="terms-link" href="#reference">Try changing Sa in the swara reference →</a>
       </section>
       <section id="families">
         <h2>Seven basic swaras</h2>
-        <p>Unlike a fixed Western note name, <strong>Sa is your chosen tonic</strong>. The remaining swaras are pitch relationships to Sa. Sa and Pa have one form each; Ri, Ga, Ma, Dha and Ni have variants.</p>
+        <p>Start by remembering these seven names. Sa is your starting note. Pa has just one form, as does Sa. The other five swaras have different forms, such as R₁ and R₂, which sit at different pitch positions.</p>
         <div class="families">
           <article v-for="family in families" :key="family.syllable" class="family">
             <strong>{{ family.syllable }}</strong>
@@ -89,13 +92,13 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
             <small>{{ family.count }} {{ family.count === 1 ? 'form' : 'forms' }}</small>
           </article>
         </div>
-        <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of swara names share the same nominal pitch.</div>
+        <div class="concept"><b>7</b> basic swaras <span>→</span> <b>16</b> named forms <span>→</span> <b>12</b> distinct pitch positions per octave. Four pairs of names share the same basic pitch position.</div>
       </section>
       <section id="reference" class="panel swara-reference">
         <div class="section-header">
           <div>
             <h2>Swara reference</h2>
-            <p>All sixteen named swaras, grouped by their twelve distinct pitch positions. Change Sa or the octave to update every Western note and frequency.</p>
+            <p>All sixteen swara names fit into twelve pitch positions. Choose your flute's Sa and octave to see the matching notes and tuner frequencies.</p>
           </div>
           <div class="controls">
             <label>Sa<select v-model.number="tonic" aria-label="Sa note"><option v-for="(name, i) in pitchNames" :key="name" :value="i">{{ name }}</option></select></label>
@@ -114,12 +117,12 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
             </tbody>
           </table>
         </div>
-        <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names sharing one nominal pitch. Upper Sa is {{ noteAt(tonic, octave, 12).name }} ({{ noteAt(tonic, octave, 12).frequency.toFixed(2) }} Hz), one octave above {{ tonicLabel }}.</p>
-        <p class="fine">The frequencies use Western equal temperament with A4 = 440 Hz. Actual Carnatic intonation and gamakas can differ.</p>
+        <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ noteAt(tonic, octave, 12).name }} ({{ noteAt(tonic, octave, 12).frequency.toFixed(2) }} Hz), one octave above {{ tonicLabel }}.</p>
+        <p class="fine">These frequencies match the usual piano and digital tuner settings (A4 = 440 Hz). The exact pitch of a Carnatic note may vary slightly depending on how it is played.</p>
       </section>
       <section id="flute" class="panel">
         <h2>What this means on your Carnatic flute</h2>
-        <p>On a common Carnatic transverse bamboo flute, Sa is played with the first two finger holes nearest the blowing hole closed. Opening the second hole may give R₂. Your flute may be different; confirm its actual pitch and fingering with a tuner.</p>
+        <p>On many Carnatic bamboo flutes, you can play Sa by covering the first two finger holes nearest your mouth. Lift the second finger to try R₂. Check these notes with a tuner, because your flute may be different.</p>
         <div class="flute-examples">
           <article v-for="(pitch,i) in riExample" :key="pitch.symbol">
             <div class="example-title"><b>{{ pitch.symbol }}</b><span>{{ pitch.name }} · {{ pitch.frequency.toFixed(2) }} Hz</span></div>
@@ -130,13 +133,13 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           </article>
         </div>
         <div class="legend"><span><i class="legend-hole closed"></i> Closed</span><span><i class="legend-hole partial"></i> Partial</span><span><i class="legend-hole"></i> Open</span></div>
-        <p class="fine">The separate leftmost hole in the diagram is the blowing hole, not a finger hole. These drawings illustrate an eight-hole venu, not verified measurements. Half-holing is not necessarily exactly 50% coverage. A flute's octave and pitch depend on blowing and instrument construction.</p>
+        <p class="fine">The leftmost hole is where you blow, not a hole to cover with a finger. The pictures show a typical eight-hole Carnatic flute. To find R₁, uncover the second hole a little at a time; it may not be exactly halfway. Your blowing and flute shape also affect the sound.</p>
       </section>
       <section id="practice">
         <h2>Try it on your flute</h2>
         <ol class="practice">
-          <li><b>Find Sa.</b> Sustain a clear tone and check whether your tuner reads {{ tonicLabel }} (or a different octave).</li>
-          <li><b>Locate Pa.</b> Its nominal reference is {{ pa.name }} ({{ pa.frequency.toFixed(2) }} Hz), seven semitones above Sa.</li>
+          <li><b>Find Sa.</b> Hold a steady sound for a few seconds. Check whether your tuner reads {{ tonicLabel }} (or a different octave).</li>
+          <li><b>Locate Pa.</b> Aim for {{ pa.name }} ({{ pa.frequency.toFixed(2) }} Hz), seven semitones above Sa.</li>
           <li><b>Find two Ri variants.</b> Move gradually from {{ riExample[0].name }} to {{ riExample[2].name }} and aim for {{ riExample[1].name }} between them.</li>
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
@@ -150,6 +153,7 @@ const pa = computed(() => noteAt(tonic.value, octave.value, 7))
           <li><a href="https://melakarta.nathanielschool.com/learn/raga/3" target="_blank" rel="noopener noreferrer">Nathaniel School of Music — Ganamurti (Melakarta 3)</a></li>
           <li><a href="https://breathemusicacademy.com/wp-content/uploads/2025/01/Getting-started-on-Carnatic-Flute-Blowing-and-basic-exercises.pdf#page=6" target="_blank" rel="noopener noreferrer">Breathe Music Academy — Sa and Ri fingering</a></li>
         </ul>
+        <p class="fine build-version">Build: <a v-if="buildCommit !== 'local'" :href="'https://github.com/plasmon360/carnatic-flute-companion/commit/' + buildCommit" target="_blank" rel="noopener noreferrer" :title="buildCommit">{{ buildCommit.slice(0, 8) }}</a><span v-else>local</span> · <a href="./version.txt">Full commit ID</a></p>
       </footer>
     </main>
   </div>
