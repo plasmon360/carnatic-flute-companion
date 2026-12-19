@@ -46,12 +46,14 @@ async function toggleTone(pitch: Pitch) {
 provide(toneKey, { playing, toggle: toggleTone })
 watch([toneSound, volume], stopTone)
 onUnmounted(stopTone)
-const fixedF = noteAt(5, 4, 0)
-const fixedFSharp = noteAt(5, 4, 1)
-const fixedG = noteAt(5, 4, 2)
-const fixedF5 = noteAt(5, 4, 12)
-const fixedBFlat = noteAt(10, 4, 0)
-const fixedB = noteAt(11, 4, 0)
+// Foundational examples stay anchored to the learner's actual flute, even
+// when the transposable reference table is set to a different tonic.
+const exampleSa = noteAt(myFlute.tonic, myFlute.octave, 0)
+const exampleRi1 = noteAt(myFlute.tonic, myFlute.octave, 1)
+const exampleRi2 = noteAt(myFlute.tonic, myFlute.octave, 2)
+const exampleUpperSa = noteAt(myFlute.tonic, myFlute.octave, 12)
+const exampleMa1 = noteAt(myFlute.tonic, myFlute.octave, 5)
+const exampleMa2 = noteAt(myFlute.tonic, myFlute.octave, 6)
 
 const buildCommit = document.querySelector('meta[name="build-commit"]')?.getAttribute('content') || 'local'
 const lessons = [
@@ -142,25 +144,25 @@ watch([tonic, octave, activeLesson], stopTone)
       <p v-if="audioError && activeLesson !== 'pitch-detector'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
         <div class="sound-example">
-          <div><span>Lower pitch</span><strong>F4</strong><span>349.23 Hz</span><ToneButton :pitch="fixedF" /></div>
+          <div><span>Lower pitch</span><strong>{{ exampleSa.name }}</strong><span>{{ exampleSa.frequency.toFixed(2) }} Hz</span><ToneButton :pitch="exampleSa" /></div>
           <div class="sound-arrow"><span>Pitch increases</span><span aria-hidden="true">→</span></div>
-          <div><span>Higher pitch</span><strong>G4</strong><span>392.00 Hz</span><ToneButton :pitch="fixedG" /></div>
+          <div><span>Higher pitch</span><strong>{{ exampleRi2.name }}</strong><span>{{ exampleRi2.frequency.toFixed(2) }} Hz</span><ToneButton :pitch="exampleRi2" /></div>
         </div>
         <dl class="terms-grid">
           <div><dt>Pitch</dt><dd>How high or low a sound is. A low flute note sounds deep; a high note sounds higher and lighter. Pitch is different from loudness: a note can be high and still be quiet.</dd></div>
-          <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates 392 times per second, its frequency is 392 Hz. <ToneButton :pitch="fixedG" compact /> Faster vibrations generally mean a higher pitch.</dd></div>
-          <div><dt>Western note names (F4, G4)</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, F5 <ToneButton :pitch="fixedF5" compact /> is a higher version of F4 <ToneButton :pitch="fixedF" compact />.</dd></div>
-          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). F♯ (F sharp) <ToneButton :pitch="fixedFSharp" compact /> is one step above F <ToneButton :pitch="fixedF" compact />; G <ToneButton :pitch="fixedG" compact /> is two steps above F. B♭ (B flat) <ToneButton :pitch="fixedBFlat" compact /> is one step below B <ToneButton :pitch="fixedB" compact />.</dd></div>
-          <div><dt>Octave and sthayi</dt><dd>Play F4 <ToneButton :pitch="fixedF" compact />, then a higher F (F5) <ToneButton :pitch="fixedF5" compact />. They sound similar, but F5 has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
+          <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates {{ exampleRi2.frequency.toFixed(0) }} times per second, its frequency is {{ exampleRi2.frequency.toFixed(0) }} Hz. <ToneButton :pitch="exampleRi2" compact /> Faster vibrations generally mean a higher pitch.</dd></div>
+          <div><dt>Western note names ({{ exampleSa.name }}, {{ exampleRi2.name }})</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, {{ exampleUpperSa.name }} <ToneButton :pitch="exampleUpperSa" compact /> is a higher version of {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact />.</dd></div>
+          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). {{ exampleRi1.name }} (F sharp) <ToneButton :pitch="exampleRi1" compact /> is one step above {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact />; {{ exampleRi2.name }} <ToneButton :pitch="exampleRi2" compact /> is two steps above {{ exampleSa.name }}. {{ exampleMa1.name }} (B flat) <ToneButton :pitch="exampleMa1" compact /> is one step below {{ exampleMa2.name }} <ToneButton :pitch="exampleMa2" compact />.</dd></div>
+          <div><dt>Octave and sthayi</dt><dd>Play {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact /> ({{ exampleSa.frequency.toFixed(2) }} Hz), then {{ exampleUpperSa.name }} <ToneButton :pitch="exampleUpperSa" compact /> ({{ exampleUpperSa.frequency.toFixed(2) }} Hz). They sound similar, but {{ exampleUpperSa.name }} has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
         </dl>
         <div class="concept"><b>Try it:</b> Play any steady note, then uncover one finger hole while playing. Notice how the pitch changes. If you use a tuner, watch the frequency change too.</div>
       </section>
       <section v-if="activeLesson === 'swaras'" id="carnatic-terms">
         <h2>Carnatic terms</h2>
         <dl class="terms-grid">
-          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. On your flute, F5 is the working home note (about 698.46 Hz on a tuner). <ToneButton :pitch="fixedF5" compact /> Other instruments may use a different Sa.</dd></div>
+          <div><dt>Sa (Shadjam)</dt><dd>Think of Sa as your home note or starting point. All the other Carnatic notes are measured from it. On your flute, {{ exampleSa.name }} is the working home note (about {{ exampleSa.frequency.toFixed(2) }} Hz on a tuner). <ToneButton :pitch="exampleSa" compact /> Other instruments may use a different Sa.</dd></div>
           <div><dt>Swara</dt><dd>A Carnatic musical note, named according to its position from Sa and how it is used in a melody. The seven basic names are Sa, Ri, Ga, Ma, Pa, Dha and Ni. They are like the syllables Do, Re, Mi, and so on.</dd></div>
-          <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is F, R₂ is two semitone steps higher, at G. <ToneButton :pitch="fixedG" compact /> Some differently named swaras can sit at the same place.</dd></div>
+          <div><dt>Swarasthana</dt><dd>The place where a swara sits compared with Sa. If Sa is {{ exampleSa.name }}, R₂ is two semitone steps higher, at {{ exampleRi2.name }}. <ToneButton :pitch="exampleRi2" compact /> Some differently named swaras can sit at the same place.</dd></div>
           <div><dt>Raga</dt><dd>A way of making a melody using particular swaras and particular ways of moving between them. Two ragas may even use the same notes but sound different because of how those notes are played.</dd></div>
           <div><dt>Shruti and gamaka</dt><dd>During practice, shruti commonly means the reference pitch you tune to. A gamaka is a movement or ornament in a note, such as a controlled pitch slide or oscillation. You'll learn these after the basics.</dd></div>
         </dl>
@@ -180,18 +182,18 @@ watch([tonic, octave, activeLesson], stopTone)
       <section v-if="activeLesson === 'swaras'" id="pitch-vs-swara" class="panel">
         <h2>Pitch vs. swara: What's the difference?</h2>
         <p><strong>Pitch is how high or low a sound is. A swara is the name we give that note in Carnatic music, based on our starting note (Sa) and the melody we are playing.</strong></p>
-        <p>Imagine you blow into your flute and a tuner (an app that tells you what note you are playing) shows G4. You have not changed your sound. But if you change which note you call Sa, the name of that swara can change:</p>
+        <p>Imagine you blow into your flute and a tuner (an app that tells you what note you are playing) shows {{ exampleRi2.name }}. You have not changed your sound. But if you change which note you call Sa, the name of that swara can change:</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th scope="col">Chosen Sa</th><th scope="col">Sound on flute</th><th scope="col">Distance from Sa</th><th scope="col">Possible swara</th></tr></thead>
             <tbody>
-              <tr><td>F4 (349.23 Hz) <ToneButton :pitch="fixedF" compact /></td><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>2 semitones</td><td><strong>R₂ or G₁</strong></td></tr>
-              <tr><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>G4 (392.00 Hz) <ToneButton :pitch="fixedG" compact /></td><td>0 semitones</td><td><strong>S</strong></td></tr>
+              <tr><td>{{ exampleSa.name }} ({{ exampleSa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="exampleSa" compact /></td><td>{{ exampleRi2.name }} ({{ exampleRi2.frequency.toFixed(2) }} Hz) <ToneButton :pitch="exampleRi2" compact /></td><td>2 semitones</td><td><strong>R₂ or G₁</strong></td></tr>
+              <tr><td>{{ exampleRi2.name }} ({{ exampleRi2.frequency.toFixed(2) }} Hz) <ToneButton :pitch="exampleRi2" compact /></td><td>{{ exampleRi2.name }} ({{ exampleRi2.frequency.toFixed(2) }} Hz) <ToneButton :pitch="exampleRi2" compact /></td><td>0 semitones</td><td><strong>S</strong></td></tr>
             </tbody>
           </table>
         </div>
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
-        <p>Keep Sa at F. In the raga Shankarabharanam, the G pitch <ToneButton :pitch="fixedG" compact /> is named R₂ (a form of Ri). In the raga Ganamurti, F♯ <ToneButton :pitch="fixedFSharp" compact /> is already used as Ri (R₁), so the G pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
+        <p>Keep Sa at {{ exampleSa.name }}. In the raga Shankarabharanam, the {{ exampleRi2.name }} pitch <ToneButton :pitch="exampleRi2" compact /> is named R₂ (a form of Ri). In the raga Ganamurti, {{ exampleRi1.name }} <ToneButton :pitch="exampleRi1" compact /> is already used as Ri (R₁), so the {{ exampleRi2.name }} pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
         <p class="fine">You can use the same basic finger position for the two names. When playing a raga, small changes of pitch and expressive movements may differ. The tuner only tells you the pitch; it cannot tell you which raga you are playing.</p>
         <a class="terms-link" href="#swara-reference">Try changing Sa in the swara reference →</a>
       </section>
