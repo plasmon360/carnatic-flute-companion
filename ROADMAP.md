@@ -32,7 +32,7 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [x] Self-paced Sa, Ri, Ga, five-note, upper Sa and full-scale exercises for all three ragas.
 - [x] Automatic progression after one second within ±25 cents; repeat notes require release.
 - [x] Beginner note accuracy, intonation and pitch stability scores.
-- [x] Local browser history for the latest 100 completed sessions.
+- [x] Local browser history for the latest 100 attempts, including incomplete sessions; automatic checkpoints and completed-session scores.
 - [x] Record successful hold duration and time until steady pitch without scoring timing.
 - [x] Separate Sarali Varisai course: 14 traditional patterns, all three ragas, sustained notes, playback and scoring.
 - [x] Optional visual Adi Tala guide and three playback speeds.

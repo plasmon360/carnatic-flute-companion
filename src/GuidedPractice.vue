@@ -4,15 +4,17 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, targets, PracticeSession, tolerance, historyKey, readHistory, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, targets, PracticeSession, tolerance, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
 const props = defineProps<{ course?: 'sarali' }>()
 const sarali = props.course === 'sarali'
 const choices = sarali ? saraliExercises : basicExercises
-const raga = ref<PracticeRaga>(sarali ? 'harikambhoji' : 'shankarabharanam')
-const exercise = ref<ExerciseId>(sarali ? 'sarali-1' : 'three')
+const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
+const lastPractice = log.value.find(entry => choices.some(c=>c.id===entry.exercise))
+const raga = ref<PracticeRaga>(lastPractice?.raga ?? (sarali ? 'harikambhoji' : 'shankarabharanam'))
+const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
 function moveLesson(delta: number) { const next = choices[lessonIndex.value + delta]; if (next) exercise.value = next.id }
 const sequence = computed(() => targets(raga.value, exercise.value))
@@ -25,26 +27,52 @@ const progress = ref(0)
 const release = ref(false)
 const latest = ref<number | null>(null)
 const result = ref<PracticeResult | null>(null)
-const history = ref<PracticeResult[]>(readHistory({ getItem: key => localStorage.getItem(key) }))
+const history = computed(() => log.value.filter((entry): entry is PracticeResult => !isAttempt(entry)))
+const attempts = computed(() => log.value.filter(isAttempt))
+const savedNotice = ref('')
+let attempt: PracticeAttempt | null = null
+let lastSavedAt = -Infinity
+function saveEntry(entry: PracticeLogEntry) {
+  try { log.value = savePracticeEntry(localStorage,entry); saveError.value = false; return true }
+  catch { log.value = upsertPracticeEntry(log.value,entry); saveError.value = true; return false }
+}
+function checkpoint(now: number) {
+  if (!session || !attempt) return
+  attempt = {...attempt, completedNotes:session.index, durationMs: Math.max(0,now-session.started)}
+  saveEntry(attempt)
+  lastSavedAt = now
+}
+function finishAttempt() {
+  if (!session || !attempt) return
+  checkpoint(performance.now())
+  savedNotice.value = saveError.value ? 'Attempt could not be saved.' : 'Incomplete attempt saved · '+session.index+' of '+attempt.totalNotes+' notes.'
+  session = null
+  attempt = null
+}
+
 const saveError = ref(false)
 let session: PracticeSession | null = null
 
 function onSample(frequency: number | null, now: number) {
   if (state.value !== 'listening') return
   latest.value = frequency
-  session ??= new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units))
+  if (!session) {
+    session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units))
+    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0}
+    checkpoint(now)
+  }
+  const previousIndex = session.index
   session.sample(frequency, now)
   index.value = session.index
   progress.value = session.progress
   release.value = session.needsRelease
   if (session.done) {
-    result.value = session.result(raga.value, exercise.value, now)
-    history.value = [result.value, ...history.value].slice(0,100)
-    try { localStorage.setItem(historyKey, JSON.stringify(history.value)); saveError.value = false }
-    catch { saveError.value = true }
+    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id}
+    savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
+    attempt = null
     stop()
     session = null
-  }
+  } else if (previousIndex !== session.index || now-lastSavedAt >= 5000) checkpoint(now)
 }
 const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample)
 const active = computed(() => state.value === 'listening' || state.value === 'requesting')
@@ -65,18 +93,20 @@ const feedback = computed(() => {
   return 'Correct note — keep holding it.'
 })
 function reset() {
+  finishAttempt()
   stop()
   session = null
   index.value = 0; progress.value = 0; release.value = false; latest.value = null; result.value = null
 }
-function begin() { tone.stop(); reset(); void start() }
+function begin() { tone.stop(); reset(); savedNotice.value = ''; void start() }
+watch(state, value => { if (value === 'error') finishAttempt() })
 const bpm = ref(60)
 const speed = ref(1)
 const clock = ref(performance.now())
 const previewStart = ref(clock.value)
 const guideStart = ref<number | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => { if (sarali) timer = setInterval(() => { clock.value = performance.now() }, 40) })
+onMounted(() => { window.addEventListener('pagehide', reset); if (sarali) timer = setInterval(() => { clock.value = performance.now() }, 40) })
 watch(previewIndex, () => { previewStart.value = performance.now() })
 const beat = computed(() => {
   if (previewing.value && previewIndex.value !== null) {
@@ -92,13 +122,15 @@ function playDemo() {
   guideStart.value = null
   tone.playSequence(sequence.value,previewButton,sarali ? sequence.value.map(n=>n.units*60/(bpm.value*speed.value)) : undefined)
 }
-onBeforeUnmount(() => { if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
+onBeforeUnmount(() => { finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
 watch([raga,exercise], () => { reset(); guideStart.value = null; emit('change') })
 watch([bpm,speed], () => { guideStart.value = null; if (previewing.value) tone.stop() })
 const completedLessons = computed(() => new Set(history.value.filter(h => h.raga === raga.value && choices.some(c => c.id === h.exercise)).map(h=>h.exercise)).size)
+const lessonAttempts = computed(() => attempts.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const lessonHistory = computed(() => history.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const ragaName = (id: PracticeRaga) => ragas.find(r => r.id === id)?.name
 const exerciseName = (id: ExerciseId) => exercises.find(e => e.id === id)?.name
+function showResult(item: PracticeResult) { tone.stop(); result.value=item; index.value=sequence.value.length; savedNotice.value='Viewing a previously saved result.'; }
 const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 </script>
 <template>
@@ -144,11 +176,14 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
           <progress :value="progress" max="1" aria-label="Steady note progress"></progress>
         </div>
       </div>
+      <div v-if="result" class="section-top completion-banner"><strong>Exercise complete · {{ result.score }}/100</strong><a href="#progress">View saved progress →</a></div>
       <div class="practice-actions">
         <p role="status" :class="{ error: state === 'error' }">{{ feedback }}</p>
-        <button v-if="active" class="action secondary" @click="reset">{{ state === 'requesting' ? 'Cancel' : 'Stop & reset' }}</button>
+        <button v-if="active" class="action secondary" @click="reset">{{ state === 'requesting' ? 'Cancel' : 'Stop & save' }}</button>
         <button v-else class="action" @click="begin">{{ result ? 'Practice again' : 'Start practice' }}</button>
       </div>
+      <p v-if="savedNotice" role="status" class="fine">{{ savedNotice }}</p>
+      <p v-else-if="active && state === 'listening'" class="fine">{{ saveError ? 'Unable to save to browser storage.' : 'Practice is saved automatically, even if you stop early.' }}</p>
       <p class="fine">Hold each note within ±{{ tolerance }} cents for one second per unit (×2 = two seconds). No time limit or rhythm penalty. Reference playback is disabled while listening.</p>
     </div>
     <div v-if="result" class="exercise-panel results">
@@ -158,20 +193,21 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p class="fine">Time to hold measures the wait until the successful steady note begins, not the exact silence between notes. Timing is not scored.</p>
     </div>
     <div class="exercise-panel">
-      <div class="section-top"><h2>This exercise’s history</h2><a href="#progress">View progress →</a><span>{{ lessonHistory.length }} sessions</span></div>
+      <div class="section-top"><h2>This exercise’s history</h2><a href="#progress">View progress →</a><span>{{ lessonHistory.length }} completed · {{ lessonAttempts.length }} incomplete</span></div>
       <p v-if="saveError" class="error" role="alert">Browser storage is unavailable. This session is visible but may not survive refresh.</p>
-      <p v-if="!lessonHistory.length" class="fine">Complete your first exercise to start tracking progress.</p>
+      <p v-if="!lessonHistory.length" class="fine">No completed sessions yet.</p>
       <template v-else>
-        <div class="metrics"><div><small>Best score</small><strong>{{ Math.max(...lessonHistory.map(h => h.score)) }}%</strong></div><div><small>Practice time</small><strong>{{ Math.round(lessonHistory.reduce((sum,h) => sum+h.durationMs,0)/1000) }} s</strong></div><div><small>Latest score</small><strong>{{ lessonHistory[0].score }}%</strong></div></div>
-        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Score</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ item.score }}%</td></tr></tbody></table></div>
+        <div class="metrics"><div><small>Best score</small><strong>{{ Math.max(...lessonHistory.map(h => h.score)) }}%</strong></div><div><small>Practice time</small><strong>{{ Math.round((lessonHistory.reduce((sum,h) => sum+h.durationMs,0)+lessonAttempts.reduce((sum,h)=>sum+h.durationMs,0))/1000) }} s</strong></div><div><small>Latest score</small><strong>{{ lessonHistory[0].score }}%</strong></div></div>
+        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
       </template>
-      <p class="fine">The latest 100 completed sessions are saved on this browser only. No audio recordings are saved.</p>
+      <div v-if="lessonAttempts.length" class="table-scroll"><table><thead><tr><th>Incomplete attempt</th><th>Notes completed</th><th>Time</th></tr></thead><tbody><tr v-for="item in lessonAttempts" :key="item.id"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ item.completedNotes }} / {{ item.totalNotes }}</td><td>{{ seconds(item.durationMs) }}</td></tr></tbody></table></div>
+      <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. No audio recordings are saved.</p>
     </div>
     <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings closest to the requested pitch during attempts. Silence is excluded. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
   </section>
 </template>
 <style scoped>
 .guided{display:grid;gap:12px;margin-bottom:12px}.setup,.exercise-panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:white}.setup{display:flex;flex-wrap:wrap;align-items:end;gap:12px;background:#f8faf9}.setup label{display:grid;gap:5px;flex:1 1 180px;font-size:12px;font-weight:650;color:var(--muted)}.setup select{width:100%;padding:8px;border:1px solid #c9d9d4;border-radius:6px;background:white;color:#243c38}.setup-tonic{display:grid;gap:5px;padding:4px 8px;color:var(--teal)}.setup-tonic small,small{font-size:12px;color:var(--muted)}.section-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.section-top h2{font-size:17px;margin:0}.section-top>span{font-size:12px;color:var(--muted)}.sequence{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:6px;margin:12px 0}.step{border:1px solid var(--line);border-radius:7px;display:grid;justify-items:center;gap:3px;padding:9px 4px;background:#f8faf9}.step strong{font-size:23px;color:var(--teal)}.step>span{font-size:12px;color:var(--muted)}.step.current{border:2px solid var(--teal);background:var(--pale);padding:8px 3px}.step.complete{background:#e6f5ea;border-color:#a6d5b5}.step .check{font-size:22px;color:var(--teal);height:32px}.live-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.target,.detector{border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}.detector.tuned{background:#f0f9f3;border-color:#9ccdb0}.note-big{font-size:32px;font-weight:700;color:var(--teal);line-height:1.3}.note-big span{font-size:20px;color:#496861}.hole-labels,.flute-track{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));align-items:center;justify-items:center;gap:2px;padding:0 6px;max-width:380px}.hole-labels{margin-top:10px;font-size:10px;color:var(--muted)}.flute-track{height:32px;border-radius:10px;background:linear-gradient(#e2bf86,#c09558 55%,#d8ad6b);border:1px solid #ae804a}.finger,.mouth{width:min(15px,95%);aspect-ratio:1;border-radius:50%;border:1px solid #6e5132;background:#fff4dd}.mouth,.finger.closed{background:#30281f}.finger.partial{background:linear-gradient(90deg,#30281f 50%,#fff4dd 50%)}.meter{position:relative;height:9px;background:linear-gradient(90deg,#e7ded0 25%,#b6ddc9 25%,#b6ddc9 75%,#e7ded0 75%);border-radius:7px;margin:15px 0 5px}.zero,.needle{position:absolute;left:50%;height:15px;top:-3px;width:1px;background:#718b7d}.needle{width:4px;background:var(--teal);border-radius:3px;transform:translateX(-50%)}.meter-labels,.hold-label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}.hold-label{margin-top:15px}.guided progress{width:100%;height:9px;accent-color:var(--teal);display:block;margin-top:5px}.practice-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}.practice-actions p{margin:0;font-size:13px;color:var(--teal);font-weight:650}.action{border:1px solid var(--teal);background:var(--teal);color:white;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:650;white-space:nowrap}.action.secondary{background:white;color:var(--teal)}.error{color:#a52b23!important}.guided .fine{margin-top:8px;font-size:12px}.score{font-size:24px;color:var(--teal)}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.metrics>div{border:1px solid var(--line);padding:10px;border-radius:7px;display:grid;gap:4px}.metrics strong{font-size:23px;color:var(--teal)}.guided table{font-size:12px}.guided th,.guided td{padding:8px 10px}.scoring{font-size:13px;color:var(--muted)}.scoring summary{cursor:pointer;color:var(--teal);font-weight:600}.scoring p{font-size:13px;margin-top:8px}@media(max-width:650px){.live-grid{grid-template-columns:1fr}.sequence{grid-template-columns:repeat(3,minmax(0,1fr))}.metrics strong{font-size:18px}.practice-actions{flex-wrap:wrap}}
-.sequence-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sequence-actions span{font-size:12px;color:var(--muted)}.step.preview{background:#e3f2ed;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.action:disabled{opacity:.5;cursor:not-allowed}
+.completion-banner{padding:10px;background:#e6f5ea;border:1px solid #a6d5b5;border-radius:7px;color:var(--teal);margin:10px 0}.sequence-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sequence-actions span{font-size:12px;color:var(--muted)}.step.preview{background:#e3f2ed;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.action:disabled{opacity:.5;cursor:not-allowed}
 .sequence.sarali-sequence{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}.sarali-sequence .step{min-height:53px;padding:5px 2px;gap:1px}.sarali-sequence .step strong{font-size:18px}.sarali-sequence .step>span{font-size:10px;white-space:nowrap}.sarali-sequence .step .check{height:auto;font-size:14px}.sequence.long-sequence{grid-template-columns:repeat(8,minmax(0,1fr))}.tala-panel details summary{cursor:pointer;color:var(--teal);font-weight:650;margin:8px 0}.beats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:10px 0}.beats>div{border:1px solid var(--line);border-radius:5px;display:grid;justify-items:center;padding:5px 1px;min-width:0}.beats small{font-size:10px}.beats .beat-group{border-left:3px solid var(--teal)}.beats .beat-active{background:var(--teal);color:white}.beat-active small{color:white}@media(max-width:480px){.sarali-sequence .step strong{font-size:15px}.sarali-sequence .step>span{font-size:9px;white-space:normal;text-align:center}.sequence.long-sequence{grid-template-columns:repeat(4,minmax(0,1fr))}.beats small{font-size:8px}}
 </style>

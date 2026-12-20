@@ -23,7 +23,7 @@ export function targets(raga: PracticeRaga, exercise: ExerciseId) {
   return notes.map(n=>({...cards[n.degree],...n}))
 }
 export type NoteResult = { accuracy: number; intonation: number; stability: number; meanError: number; holdMs: number; acquisitionMs: number }
-export type PracticeResult = { date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
+export type PracticeResult = { id?: string; date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
 const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)))
 const mean = (xs: number[]) => xs.reduce((a,b) => a+b,0)/xs.length
 
@@ -101,9 +101,33 @@ export class PracticeSession {
   }
 }
 export const historyKey = 'carnatic-flute-practice-v1'
+export type PracticeAttempt = {
+  id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
+  completedNotes: number; totalNotes: number; durationMs: number
+}
+export type PracticeLogEntry = PracticeResult | PracticeAttempt
+export function isAttempt(entry: PracticeLogEntry): entry is PracticeAttempt {
+  return 'status' in entry && entry.status === 'incomplete'
+}
+function parseLog(raw: string | null): PracticeLogEntry[] {
+  const value = JSON.parse(raw ?? '[]')
+  return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.durationMs) && x.durationMs >= 0 &&
+    exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id === x.raga) &&
+    (x.status === 'incomplete' ? typeof x.id === 'string' && Number.isInteger(x.completedNotes) &&
+      Number.isInteger(x.totalNotes) && x.completedNotes >= 0 && x.completedNotes <= x.totalNotes && x.totalNotes > 0 :
+      Number.isFinite(x.score) && Array.isArray(x.notes))) : []
+}
+export function readPracticeLog(storage: Pick<Storage, 'getItem'>): PracticeLogEntry[] {
+  try { return parseLog(storage.getItem(historyKey)) } catch { return [] }
+}
 export function readHistory(storage: Pick<Storage, 'getItem'>): PracticeResult[] {
-  try {
-    const value = JSON.parse(storage.getItem(historyKey) ?? '[]')
-    return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.score) && Number.isFinite(x.durationMs) && Array.isArray(x.notes) && exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id === x.raga)) : []
-  } catch { return [] }
+  return readPracticeLog(storage).filter((entry): entry is PracticeResult => !isAttempt(entry))
+}
+export function upsertPracticeEntry(log: PracticeLogEntry[], entry: PracticeLogEntry): PracticeLogEntry[] {
+  return [entry, ...log.filter(x => !entry.id || x.id !== entry.id)].slice(0,100)
+}
+export function savePracticeEntry(storage: Pick<Storage,'getItem'|'setItem'>, entry: PracticeLogEntry): PracticeLogEntry[] {
+  const log = upsertPracticeEntry(parseLog(storage.getItem(historyKey)),entry)
+  storage.setItem(historyKey, JSON.stringify(log))
+  return log
 }
