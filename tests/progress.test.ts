@@ -33,3 +33,15 @@ test('rejects incomplete or invalid stored notes',()=>{
   const b=session('2026-01-02');b.notes[0].stability=NaN
   assert.equal(summarizeProgress([a,b],'shankarabharanam').sessions.length,0)
 })
+test('unified history shows completed and incomplete attempts across all ragas, newest first', async ()=>{
+  const {filterPracticeLog}=await import('../src/progress.ts')
+  const a=session('2026-12-17','shankarabharanam','sa')
+  const b=session('2026-12-19','harikambhoji','sarali-1')
+  const partial={id:'partial',status:'incomplete' as const,date:'2026-12-18',raga:'mayamalavagowla' as const,exercise:'sa' as const,completedNotes:1,totalNotes:3,durationMs:7500}
+  const log=[a,b,partial]
+  assert.deepEqual(filterPracticeLog(log),[b,partial,a])
+  assert.deepEqual(filterPracticeLog(log,'mayamalavagowla'),[partial])
+  assert.deepEqual(filterPracticeLog(log,'all','sa'),[partial,a])
+  assert.deepEqual(filterPracticeLog(log,'harikambhoji','sa'),[])
+  assert.equal(log[0],a)
+})

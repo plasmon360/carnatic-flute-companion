@@ -1,119 +1,135 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import AttemptFeedback from './AttemptFeedback.vue'
+import { computed, ref, watch } from 'vue'
 import { ragas } from './fingeringChart'
-import { basicExercises, exercises, readPracticeLog, isAttempt, targets, deletePracticeEntry, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
+import { basicExercises, exercises, readPracticeLog, isAttempt, targets, deletePracticeEntry, attemptNotes, summarizeAttempt, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
 import { saraliExercises } from './sarali'
-import { summarizeProgress } from './progress'
+import { summarizeProgress, filterPracticeLog } from './progress'
 
 const log = ref(readPracticeLog({getItem:key=>localStorage.getItem(key)}))
-const history = computed(()=>log.value.filter((entry): entry is PracticeResult => !isAttempt(entry)))
-const raga = ref<PracticeRaga>(log.value[0]?.raga ?? 'shankarabharanam')
+const raga = ref<PracticeRaga|'all'>('all')
 const exercise = ref<ExerciseId|'all'>('all')
-const selectedResult = ref<PracticeResult|null>(null)
-const resultNotes = computed(()=>selectedResult.value ? targets(selectedResult.value.raga,selectedResult.value.exercise) : [])
-const ragaName = (id:PracticeRaga)=>ragas.find(r=>r.id===id)?.name
-function viewResult(item: PracticeResult) { selectedResult.value=item; raga.value=item.raga; exercise.value=item.exercise; window.scrollTo({top:0,behavior:'smooth'}) }
-const attempts = computed(() => log.value.filter(isAttempt).filter(a=>a.raga===raga.value && (exercise.value==='all'||a.exercise===exercise.value)))
-const stats = computed(()=>summarizeProgress(history.value,raga.value,exercise.value))
-const pct = (n:number|null)=>n===null?'—':n+'%'
-const time = (ms:number) => ms < 60000 ? Math.round(ms/1000)+' s' : (ms/60000).toFixed(1)+' min'
-const metrics = [
-  { key:'score', label:'Overall', color:'#14685e' },
-  { key:'accuracy', label:'Note accuracy', color:'#5779a9' },
-  { key:'intonation', label:'Intonation', color:'#b37b2b' },
-  { key:'stability', label:'Stability', color:'#8a659a' },
-] as const
-const x = (i:number)=>stats.value.recent.length===1?362:42+i*640/(stats.value.recent.length-1)
-const y = (p:number)=>174-p*1.5
-const dateLabel = (date:string)=>new Date(date).toLocaleDateString(undefined,{month:'short',day:'numeric'})
-const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
+const entries = computed(()=>filterPracticeLog(log.value,raga.value,exercise.value))
+const completed = computed(()=>entries.value.filter((e):e is PracticeResult=>!isAttempt(e)))
+const totalTime = computed(()=>entries.value.reduce((sum,e)=>sum+e.durationMs,0))
+const selected = ref<PracticeLogEntry|null>(null)
+const selectedNotes = computed(()=>selected.value ? (isAttempt(selected.value) ? attemptNotes(selected.value) : selected.value.notes) : [])
+const selectedPitches = computed(()=>selected.value ? targets(selected.value.raga,selected.value.exercise) : [])
+const selectedMetrics = computed(()=>selected.value ? (isAttempt(selected.value) ? summarizeAttempt(selected.value) : selected.value) : null)
 const deletionMessage = ref('')
+const time = (ms:number) => ms < 60000 ? Math.round(ms/1000)+' s' : (ms/60000).toFixed(1)+' min'
+const dateLabel = (date:string) => new Date(date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})
+const ragaName = (id:PracticeRaga)=>ragas.find(r=>r.id===id)?.name
+const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
+const notesCount = (entry:PracticeLogEntry)=>isAttempt(entry) ? entry.completedNotes+' / '+entry.totalNotes : entry.notes.length+' / '+entry.notes.length
+const pct = (n:number|null)=>n===null?'—':n+'%'
+function toggleDetails(entry:PracticeLogEntry) { selected.value=selected.value===entry ? null : entry }
+watch([raga,exercise],()=>{selected.value=null})
 function removeEntry(entry:PracticeLogEntry) {
   if (!window.confirm('Delete this '+exerciseName(entry.exercise)+' practice log? This cannot be undone.')) return
   try {
     log.value=deletePracticeEntry(localStorage,entry)
-    if (selectedResult.value && (entry.id ? selectedResult.value.id===entry.id : JSON.stringify(selectedResult.value)===JSON.stringify(entry))) selectedResult.value=null
+    selected.value=null
     deletionMessage.value='Practice log deleted.'
   } catch { deletionMessage.value='Could not delete the log. Browser storage may be unavailable.' }
 }
+// Compare swaras only within one raga; never combine differently named pitches.
+const analysisRaga = computed<PracticeRaga>(()=>raga.value==='all' ? (completed.value[0]?.raga ?? entries.value[0]?.raga ?? 'shankarabharanam') : raga.value)
+const stats = computed(()=>summarizeProgress(completed.value,analysisRaga.value,exercise.value))
+const x = (i:number)=>stats.value.recent.length===1?362:42+i*640/(stats.value.recent.length-1)
+const y = (p:number)=>174-p*1.5
 </script>
 
 <template>
   <section class="progress-page">
-    <p v-if="deletionMessage" role="status" class="fine">{{ deletionMessage }}</p>
-    <div v-if="history.length" class="section-card latest-result">
-      <div class="heading"><h2>Latest saved result</h2><span>{{ new Date(history[0].date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</span></div>
-      <div class="latest-row"><div><strong>{{ exerciseName(history[0].exercise) }} · {{ ragaName(history[0].raga) }}</strong><p>Accuracy {{ history[0].accuracy }}% · Intonation {{ history[0].intonation }}% · Stability {{ history[0].stability }}%</p></div><strong class="latest-score">{{ history[0].score }}/100</strong><button class="practice-link" @click="viewResult(history[0])">View note results</button></div>
-    </div>
-    <div v-if="selectedResult" class="section-card">
-      <div class="heading"><h2>{{ exerciseName(selectedResult.exercise) }} · {{ ragaName(selectedResult.raga) }} · {{ selectedResult.score }}/100</h2><button class="practice-link" @click="selectedResult=null">Close details</button></div>
-      <div class="table-scroll"><table><thead><tr><th>Note</th><th>Accuracy</th><th>Intonation</th><th>Stability</th><th>Pitch error</th><th>Hold</th></tr></thead><tbody><tr v-for="(n,i) in selectedResult.notes" :key="i"><td>{{ resultNotes[i]?.symbols[0] }} · {{ resultNotes[i]?.name }}</td><td>{{ n.accuracy }}%</td><td>{{ n.intonation }}%</td><td>{{ n.stability }}%</td><td>{{ n.meanError }}¢</td><td>{{ (n.holdMs/1000).toFixed(1) }} s</td></tr></tbody></table></div>
-    </div>
     <div class="filters">
-      <label>Raga<select v-model="raga"><option v-for="item in ragas.filter(r=>r.id!=='all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label>Raga<select v-model="raga"><option value="all">All ragas</option><option v-for="item in ragas.filter(r=>r.id!=='all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
     </div>
     <div class="summary-grid">
-      <div><small>All attempts (selected)</small><strong>{{ stats.sessions.length + attempts.length }}</strong></div>
-      <div><small>Completed sessions</small><strong>{{ stats.sessions.length }}</strong></div>
-      <div><small>Practice time</small><strong>{{ time(stats.durationMs + attempts.reduce((sum,a)=>sum+a.durationMs,0)) }}</strong></div>
-      <div><small>Best score</small><strong>{{ pct(stats.best) }}</strong></div>
-      <div><small>Swara coverage</small><strong>{{ stats.practiced }} / {{ stats.swaras.length }}</strong></div>
+      <div><small>Practice attempts</small><strong>{{ entries.length }}</strong></div>
+      <div><small>Completed sessions</small><strong>{{ completed.length }}</strong></div>
+      <div><small>Total practice time</small><strong>{{ time(totalTime) }}</strong></div>
     </div>
-    <div v-if="attempts.length" class="section-card">
-      <div class="heading"><h2>Incomplete attempts</h2><span>{{ attempts.length }} recorded</span></div>
-      <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Notes completed</th><th>Time</th><th>Note feedback</th><th>Actions</th></tr></thead><tbody><tr v-for="a in attempts" :key="a.id"><td>{{ new Date(a.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(a.exercise) }}</td><td>{{ a.completedNotes }} / {{ a.totalNotes }}</td><td>{{ time(a.durationMs) }}</td><td><AttemptFeedback :attempt="a" /></td><td><button class="delete-link" @click="removeEntry(a)">Delete</button></td></tr></tbody></table></div>
-      <p class="fine">Feedback describes only successfully held notes; incomplete attempts count toward practice time but do not affect completed-session scores.</p>
-    </div>
-    <div v-if="!stats.sessions.length" class="section-card empty">
-      <h2>No completed sessions for this selection yet</h2>
-      <p>Complete an exercise on the practice page. Your real scores will appear here automatically.</p>
-    </div>
-    <template v-else>
-      <div class="section-card recommendation">
-        <h2>What to practice next</h2>
-        <template v-if="stats.weakest && stats.recommended">
-          <p><strong>{{ stats.weakest.symbol }} · {{ stats.weakest.pitch }}</strong> has the lowest recent score ({{ stats.weakest.score }}%) among swaras with at least two completed sessions.</p>
-          <p>Try <strong>{{ stats.recommended.name }}</strong> in the selected raga. <span v-if="stats.weakest.meanError !== null && Math.abs(stats.weakest.meanError) >= 5">Your successful holds tend to be {{ stats.weakest.meanError < 0 ? 'flat' : 'sharp' }} by {{ Math.abs(stats.weakest.meanError) }} cents.</span></p>
-        </template>
-        <p v-else>Repeat the same exercise at least twice so we can identify a swara that needs extra practice.</p>
+    <div class="section-card history">
+      <div class="heading"><h2>Practice history</h2><span>Newest first</span></div>
+      <p v-if="deletionMessage" role="status" class="status-message">{{ deletionMessage }}</p>
+      <p v-if="!entries.length" class="empty">No practice logged{{ raga!=='all'||exercise!=='all' ? ' for these filters' : ' yet' }}.</p>
+      <div v-else class="table-scroll">
+        <table class="history-table">
+          <thead><tr><th>Exercise / raga</th><th>Date</th><th>Notes</th><th>Time</th><th>Score</th><th>Actions</th></tr></thead>
+          <tbody>
+            <template v-for="(entry,i) in entries" :key="entry.id??i">
+              <tr :class="{ 'selected-row':selected===entry }">
+                <td><strong>{{ exerciseName(entry.exercise) }}</strong><small>{{ ragaName(entry.raga) }}</small></td>
+                <td>{{ dateLabel(entry.date) }}</td>
+                <td><span class="count">{{ notesCount(entry) }}</span><small :class="isAttempt(entry)?'incomplete':'complete'">{{ isAttempt(entry) ? 'Incomplete' : 'Complete' }}</small></td>
+                <td class="nowrap">{{ time(entry.durationMs) }}</td>
+                <td><strong v-if="!isAttempt(entry)" class="score">{{ entry.score }}%</strong><span v-else class="muted">—</span></td>
+                <td><div class="actions"><button class="view" :aria-expanded="selected===entry" @click="toggleDetails(entry)">{{ selected===entry?'Close':'Details' }}</button><button class="delete" :aria-label="'Delete '+exerciseName(entry.exercise)+' log from '+dateLabel(entry.date)" @click="removeEntry(entry)">Delete</button></div></td>
+              </tr>
+              <tr v-if="selected===entry" class="detail-row"><td colspan="6">
+                <div class="detail-heading"><strong>{{ isAttempt(entry) ? 'Feedback on accepted notes' : 'Session results' }}</strong><span>{{ notesCount(entry) }} notes completed</span></div>
+                <div v-if="selectedMetrics" class="detail-metrics">
+                  <div><small>Note accuracy</small><strong>{{ selectedMetrics.accuracy }}%</strong><span>Correct notes</span></div>
+                  <div><small>Intonation</small><strong>{{ selectedMetrics.intonation }}%</strong><span>Pitch closeness</span></div>
+                  <div><small>Stability</small><strong>{{ selectedMetrics.stability }}%</strong><span>Steadiness</span></div>
+                </div>
+                <p v-if="!selectedNotes.length" class="fine">{{ isAttempt(entry) && entry.completedNotes ? 'This older attempt did not record note-level feedback.' : 'No accepted notes were recorded.' }}</p>
+                <table v-else class="note-table"><thead><tr><th>Note</th><th>Accuracy</th><th>Intonation</th><th>Stability</th><th>Pitch error</th><th>Hold</th></tr></thead><tbody><tr v-for="(n,j) in selectedNotes" :key="j"><td>{{ j+1 }}. {{ selectedPitches[j]?.symbols[0] }} · {{ selectedPitches[j]?.name }}</td><td>{{ n.accuracy }}%</td><td>{{ n.intonation }}%</td><td>{{ n.stability }}%</td><td>{{ n.meanError>0?'+':'' }}{{ n.meanError }}¢</td><td>{{ (n.holdMs/1000).toFixed(1) }} s</td></tr></tbody></table>
+                <p v-if="isAttempt(entry)&&selectedNotes.length" class="fine">Feedback is for accepted notes only; no overall score until the exercise is complete.</p>
+              </td></tr>
+            </template>
+          </tbody>
+        </table>
       </div>
-      <div class="section-card">
-        <div class="heading"><h2>Performance over time</h2><span>Last {{ stats.recent.length }} completed sessions</span></div>
-        <p v-if="stats.change!==null" class="trend">{{ stats.change > 0 ? '+' : '' }}{{ stats.change }} points · recent session block vs preceding block<span v-if="exercise==='all'"> (may include different exercises)</span></p>
-        <div class="chart-legend"><span v-for="m in metrics" :key="m.key"><i :style="{background:m.color}"></i>{{ m.label }}</span></div>
-        <svg class="trend-chart" role="img" aria-label="Session score trend for overall score, note accuracy, intonation and stability" viewBox="0 0 708 210">
-          <g v-for="v in [0,25,50,75,100]" :key="v"><line x1="42" :y1="y(v)" x2="682" :y2="y(v)" stroke="#dfe6e3"/><text x="33" :y="y(v)+4" text-anchor="end" font-size="11" fill="#647479">{{ v }}</text></g>
-          <g v-for="m in metrics" :key="m.key">
-            <polyline v-if="stats.recent.length>1" :points="stats.recent.map((s,i)=>x(i)+','+y(s[m.key])).join(' ')" :stroke="m.color" stroke-width="2.2" stroke-linejoin="round" fill="none"/>
-            <circle v-for="(s,i) in stats.recent" :key="i" :cx="x(i)" :cy="y(s[m.key])" r="3.5" :fill="m.color"><title>{{ m.label }}: {{ s[m.key] }}% · {{ dateLabel(s.date) }}</title></circle>
-          </g>
-          <text v-for="(s,i) in stats.recent" :key="i" :x="x(i)" y="196" font-size="10" text-anchor="middle" fill="#647479">{{ i+1 }}</text>
-        </svg>
-        <p class="fine">Sessions shown in chronological order. Select one exercise to compare like for like.</p>
+      <p class="fine" v-if="entries.length">Incomplete attempts count toward practice time. Overall scores are only given for completed exercises.</p>
+    </div>
+    <details v-if="completed.length" class="section-card analysis">
+      <summary>Learning trends &amp; swara performance</summary>
+      <div class="analysis-body">
+        <p class="fine">Completed sessions in {{ ragaName(analysisRaga) }}{{ raga==='all' ? ' (most recent practiced raga; choose a raga above to change)' : '' }}. {{ exercise==='all' ? 'Choose one exercise for a like-for-like comparison.' : exerciseName(exercise)+'.' }}</p>
+        <div v-if="stats.weakest&&stats.recommended" class="recommendation"><strong>Focus on {{ stats.weakest.symbol }} · {{ stats.weakest.pitch }}</strong><p>Lowest recent swara score: {{ stats.weakest.score }}%. Try {{ stats.recommended.name }} in this raga.</p></div>
+        <div v-if="stats.recent.length>=2">
+          <div class="heading"><h3>Overall score over time</h3><span>Last {{ stats.recent.length }} completed sessions</span></div>
+          <svg class="trend-chart" role="img" aria-label="Score trend for completed sessions" viewBox="0 0 708 210">
+            <g v-for="v in [0,25,50,75,100]" :key="v"><line x1="42" :y1="y(v)" x2="682" :y2="y(v)" stroke="#dfe6e3"/><text x="33" :y="y(v)+4" text-anchor="end" font-size="11" fill="#647479">{{ v }}</text></g>
+            <polyline :points="stats.recent.map((s,i)=>x(i)+','+y(s.score)).join(' ')" stroke="#14685e" stroke-width="2.5" fill="none"/>
+            <circle v-for="(s,i) in stats.recent" :key="i" :cx="x(i)" :cy="y(s.score)" r="4" fill="#14685e"><title>{{ dateLabel(s.date) }} · {{ s.score }}%</title></circle>
+            <text v-for="(s,i) in stats.recent" :key="i" :x="x(i)" y="196" font-size="10" text-anchor="middle" fill="#647479">{{ i+1 }}</text>
+          </svg>
+        </div>
+        <p v-else class="fine">Complete at least two sessions in this selection to see a score trend.</p>
+        <h3>Swara performance</h3>
+        <div class="table-scroll"><table><thead><tr><th>Swara</th><th>Score</th><th>Accuracy</th><th>Intonation</th><th>Stability</th><th>Pitch bias</th><th>Sessions</th></tr></thead><tbody><tr v-for="s in stats.swaras.filter(s=>s.count>0)" :key="s.offset"><td>{{ s.symbol }} · {{ s.pitch }}</td><td>{{ pct(s.score) }}</td><td>{{ pct(s.accuracy) }}</td><td>{{ pct(s.intonation) }}</td><td>{{ pct(s.stability) }}</td><td>{{ s.meanError===null?'—':(s.meanError>0?'+':'')+s.meanError+'¢' }}</td><td>{{ s.sessions }}</td></tr></tbody></table></div>
+        <p class="fine">Based on the five latest completed sessions containing each swara. Negative pitch bias means flat; positive means sharp.</p>
       </div>
-    </template>
-    <div class="section-card">
-      <div class="heading"><h2>Swara performance</h2><span>Latest 5 sessions containing each swara</span></div>
-      <div class="table-scroll"><table class="swara-table">
-        <thead><tr><th>Swara</th><th>Score</th><th>Note accuracy</th><th>Intonation</th><th>Stability</th><th>Pitch bias</th><th>Time to hold</th><th>Notes / sessions</th></tr></thead>
-        <tbody><tr v-for="s in stats.swaras" :key="s.offset">
-          <td><strong>{{ s.symbol }}</strong><small>{{ s.pitch }}</small></td>
-          <td><template v-if="s.score!==null"><div class="score-label">{{ s.score }}% <small v-if="s.sessions<2">Early</small></div><div class="bar"><i :style="{width:s.score+'%',background:s.score>=80?'#21876d':s.score>=60?'#b37b2b':'#b26051'}"></i></div></template><span v-else class="unpracticed">Not practiced</span></td>
-          <td>{{ pct(s.accuracy) }}</td><td>{{ pct(s.intonation) }}</td><td>{{ pct(s.stability) }}</td>
-          <td>{{ s.meanError===null?'—':(s.meanError>0?'+':'')+s.meanError+'¢' }}</td><td>{{ s.acquisitionMs===null?'—':(s.acquisitionMs/1000).toFixed(1)+' s' }}</td><td>{{ s.count }} / {{ s.sessions }}</td>
-        </tr></tbody>
-      </table></div>
-      <p class="fine">Negative pitch bias = flat, positive = sharp. Time to hold is the wait until a successful steady hold starts, not a rhythm score. A swara with one completed session is marked Early.</p>
-    </div>
-    <div v-if="stats.sessions.length" class="section-card">
-      <h2>Session history</h2>
-      <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Score</th><th>Accuracy</th><th>Intonation</th><th>Stability</th><th>Details</th><th>Actions</th></tr></thead><tbody><tr v-for="(s,i) in [...stats.sessions].reverse()" :key="i"><td>{{ new Date(s.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(s.exercise) }}</td><td>{{ s.score }}%</td><td>{{ s.accuracy }}%</td><td>{{ s.intonation }}%</td><td>{{ s.stability }}%</td><td><button class="practice-link" @click="viewResult(s)">View</button></td><td><button class="delete-link" @click="removeEntry(s)">Delete</button></td></tr></tbody></table></div>
-    </div>
-    <p class="fine">Up to 100 practice attempts are saved in this browser. Scores use completed sessions only and measure straight-note pitch performance, not tone quality, gamakas, or rhythm.</p>
+    </details>
+    <p class="fine footer-note">Up to 100 practice logs are saved on this browser. No audio is stored.</p>
   </section>
 </template>
 <style scoped>
-.delete-link{background:none;color:#a52b23;border:1px solid #e5c1bd;border-radius:5px;padding:6px 9px;cursor:pointer;font-size:12px}.latest-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.latest-row>div{flex:1}.latest-row p{margin-top:5px!important}.latest-score{font-size:24px;color:var(--teal)}button.practice-link{border:0;cursor:pointer}.progress-page{display:grid;gap:12px;margin-bottom:12px}.filters,.section-card,.summary-grid>div{border:1px solid var(--line);border-radius:9px;padding:14px;background:white}.filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;background:#f8faf9}.filters label{display:grid;gap:5px;font-size:12px;font-weight:650;color:var(--muted);flex:1 1 160px}.filters select{width:100%;padding:8px;border:1px solid #c9d9d4;border-radius:6px;background:white;color:#243c38}.practice-link{background:var(--teal);color:white;padding:9px 13px;border-radius:6px;text-decoration:none;font-size:13px;font-weight:650}.summary-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.summary-grid>div{display:grid;gap:5px}.summary-grid small,.swara-table small{font-size:11px;color:var(--muted)}.summary-grid strong{font-size:25px;color:var(--teal)}.section-card h2{font-size:18px;margin:0 0 10px}.heading{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.heading span{font-size:12px;color:var(--muted)}.section-card p{font-size:13px;margin:0 0 8px}.recommendation{background:#f0f7f4;border-color:#c6ded5}.section-card a{font-size:13px;font-weight:650}.trend{color:var(--teal);font-weight:600}.chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0}.chart-legend span{display:flex;gap:5px;align-items:center}.chart-legend i{width:9px;height:9px;border-radius:50%}.trend-chart{display:block;width:100%;max-height:260px}.section-card .fine,.progress-page>.fine{font-size:11px;color:var(--muted);margin:8px 0 0}.swara-table{min-width:750px}.progress-page table{font-size:12px}.progress-page td,.progress-page th{padding:8px 10px}.swara-table td:first-child strong{display:block;color:var(--teal);font-size:16px}.swara-table td:first-child small{display:block}.score-label{display:flex;gap:5px;align-items:baseline;justify-content:space-between;font-weight:650}.bar{height:6px;border-radius:4px;background:#e7eeeb;margin-top:4px;overflow:hidden;min-width:70px}.bar i{height:100%;display:block;border-radius:4px}.unpracticed{color:var(--muted);white-space:nowrap;font-size:11px}@media(max-width:600px){.summary-grid{grid-template-columns:1fr 1fr}.summary-grid strong{font-size:22px}}
+.progress-page{display:grid;gap:14px;margin-bottom:12px}
+.filters{display:flex;gap:12px;flex-wrap:wrap}
+.filters label{display:grid;gap:5px;font-size:12px;font-weight:650;color:var(--muted);flex:1 1 180px}
+.filters select{width:100%;padding:9px;border:1px solid #c9d9d4;border-radius:6px;background:white;color:#243c38}
+.summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.summary-grid>div,.section-card{border:1px solid var(--line);border-radius:9px;padding:14px;background:white}
+.summary-grid>div{display:grid;gap:6px}
+.summary-grid small,.fine,.muted,.heading span,.detail-heading span{color:var(--muted);font-size:12px}
+.summary-grid strong{font-size:26px;color:var(--teal)}
+.heading,.detail-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.heading h2{font-size:18px;margin:0 0 10px}.heading h3,h3{font-size:15px;margin:12px 0 8px}
+.history-table{min-width:670px}.progress-page table{font-size:13px;width:100%}.progress-page th,.progress-page td{padding:11px 10px;text-align:left;vertical-align:middle}
+.history-table td>small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+.history-table td .complete{color:#14685e}.history-table td .incomplete{color:#946620}
+.count,.score{font-weight:650}.score{color:var(--teal)}.nowrap{white-space:nowrap}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{border:1px solid var(--line);background:#fff;border-radius:5px;padding:6px 8px;font-size:12px;cursor:pointer}.actions .view{color:var(--teal);font-weight:650}.actions .delete{color:#a52b23}.actions button:hover{background:#f1f6f3}
+.selected-row td,.detail-row td{background:#f4f8f6}.detail-row>td{padding:14px}.detail-heading{margin-bottom:10px}
+.detail-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.detail-metrics>div{display:grid;gap:3px;border:1px solid #d6e5df;background:white;border-radius:6px;padding:9px}
+.detail-metrics small,.detail-metrics span{font-size:11px;color:var(--muted)}.detail-metrics strong{font-size:20px;color:var(--teal)}
+.note-table td,.note-table th{padding:7px;font-size:12px}.note-table td{background:transparent}
+.fine{margin:9px 0 0}.status-message{font-size:13px;color:var(--teal)}.empty{padding:25px 4px;text-align:center;color:var(--muted);font-size:14px}
+.analysis summary{cursor:pointer;color:var(--teal);font-size:15px;font-weight:650}.analysis-body{margin-top:12px}.recommendation{padding:12px;margin:10px 0;border-radius:6px;background:#f0f7f4}.recommendation p{font-size:13px;margin:4px 0 0}.trend-chart{width:100%;max-height:260px;display:block}.footer-note{margin:0 2px}
+@media(max-width:600px){.summary-grid{gap:6px}.summary-grid>div{padding:10px 8px}.summary-grid strong{font-size:19px}.summary-grid small{font-size:11px}.section-card{padding:10px}}
 </style>

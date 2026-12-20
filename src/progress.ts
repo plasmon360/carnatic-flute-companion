@@ -1,5 +1,5 @@
 import { fingeringCards } from './fingeringChart.ts'
-import { exercises, targets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult } from './guidedPractice.ts'
+import { exercises, targets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
 
 const average = (values: number[]) => values.length ? values.reduce((sum, n) => sum+n, 0)/values.length : null
 const rounded = (value: number | null) => value === null ? null : Math.round(value)
@@ -46,4 +46,10 @@ export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga,
       average(sessions.slice(-2*Math.min(5,Math.floor(sessions.length/2)),-Math.min(5,Math.floor(sessions.length/2))).map(s=>s.score))!) : null,
     recent,
   }
+}
+
+// History has no implicit raga filter, so every session is discoverable.
+export function filterPracticeLog(log: PracticeLogEntry[], raga: PracticeRaga|'all'='all', exercise: ExerciseId|'all'='all') {
+  return log.filter(e=>(raga==='all'||e.raga===raga)&&(exercise==='all'||e.exercise===exercise))
+    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))
 }
