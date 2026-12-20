@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { describePitch } from './pitchDetector'
 import { useMicrophonePitch } from './useMicrophonePitch'
-import { noteAt, pitchNames } from './swaras'
+import { noteAt } from './swaras'
 
 const props = defineProps<{ tonic: number; octave: number }>()
-const emit = defineEmits<{ 'update:tonic': [number]; 'update:octave': [number]; start: [] }>()
+const emit = defineEmits<{ start: [] }>()
 const { state, frequency, message, diagnostics, start, stop } = useMicrophonePitch(() => emit('start'), true)
 const copied = ref(false)
 watch(state, value => { if (value === 'requesting') copied.value = false })
@@ -20,16 +20,12 @@ async function copyDiagnostics() {
     copied.value = false
   }
 }
-function changeTonic(event: Event) { emit('update:tonic', Number((event.target as HTMLSelectElement).value)) }
-function changeOctave(event: Event) { emit('update:octave', Number((event.target as HTMLSelectElement).value)) }
 </script>
 
 <template>
   <section class="tuner-panel" aria-label="Live microphone pitch detector">
     <div class="tuner-toolbar">
-      <div class="tuner-settings">
-        <label>Sa <select :value="tonic" @change="changeTonic" aria-label="Tuner Sa"><option v-for="(name, index) in pitchNames" :key="name" :value="index">{{ name }}</option></select></label>
-        <label>Octave <select :value="octave" @change="changeOctave" aria-label="Tuner Sa octave"><option v-for="n in [3, 4, 5]" :key="n" :value="n">{{ n }}</option></select></label>
+      <div class="tuner-settings"><strong>Flute Sa: {{ target.name }} · {{ target.frequency.toFixed(2) }} Hz</strong>
       </div>
       <button v-if="state === 'listening' || state === 'requesting'" type="button" class="mic-button mic-stop" @click="stop">■ {{ state === 'requesting' ? 'Cancel' : 'Stop microphone' }}</button>
       <button v-else type="button" class="mic-button" @click="start">Start microphone</button>

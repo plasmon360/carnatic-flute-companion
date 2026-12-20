@@ -2,20 +2,21 @@
 import { computed, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
 import { describeFingering, fingeringCards, matchFingeringPitch, practiceToleranceCents, ragas, type RagaId } from './fingeringChart'
-import { myFlute } from './fluteAcoustics'
-import { noteAt } from './swaras'
+import { scalePitch, sameScale, defaultScale, type FluteScale } from './fluteScale'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
+const props=defineProps<{scale:FluteScale}>()
 const emit = defineEmits<{ change: [] }>()
 const raga = ref<RagaId>('all')
 const includeUpperSa = ref(false)
 const showDetails = ref(false)
-const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value))
-const sa = noteAt(myFlute.tonic, myFlute.octave, 0)
+const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value,props.scale))
+const sa = computed(()=>scalePitch(props.scale))
+const upperSa=computed(()=>scalePitch(props.scale,12))
 watch([raga, includeUpperSa], () => emit('change'))
 const { state, frequency, message, start, stop } = useMicrophonePitch(() => emit('change'))
 const micActive = computed(() => state.value === 'listening' || state.value === 'requesting')
-const reading = computed(() => matchFingeringPitch(frequency.value, raga.value, includeUpperSa.value))
+const reading = computed(() => matchFingeringPitch(frequency.value, raga.value, includeUpperSa.value,props.scale))
 const activeOffset = computed(() => reading.value?.card?.offset ?? null)
 const centsLabel = computed(() => reading.value ? (reading.value.cents > 0 ? '+' : '') + reading.value.cents.toFixed(1) + ' cents' : '')
 const markerLeft = computed(() => 50 + Math.max(-50, Math.min(50, reading.value?.cents ?? 0)))
@@ -41,7 +42,7 @@ const feedback = computed(() => {
         </select>
       </div>
       <div class="sa-reference"><span>My flute · middle Sa</span><strong>{{ sa.name }} <span>· {{ sa.frequency.toFixed(2) }} Hz</span></strong></div>
-      <label class="upper-toggle"><input v-model="includeUpperSa" type="checkbox" /> Upper Sa (F6)</label>
+      <label class="upper-toggle"><input v-model="includeUpperSa" type="checkbox" /> Upper Sa ({{ upperSa.name }})</label>
       <label class="upper-toggle"><input v-model="showDetails" type="checkbox" /> Show details</label>
     </div>
     <div class="live-practice" :class="{ 'live-active': state === 'listening' }">
@@ -95,8 +96,8 @@ const feedback = computed(() => {
     </div>
     <details class="fingering-sources">
       <summary>About these reference fingerings</summary>
-      <p>Half-hole symbols are approximate and do not specify an exact amount of coverage. For Ma and the following notes, the flute may use a higher acoustic resonance; if you hear a lower octave, adjust the angle and speed of your air stream gently rather than blowing forcefully. The Carnatic swara register remains relative to F5 Sa.</p>
-      <p>Only Sa and R₂ use fingerings you reported. Other patterns are teaching references to try and confirm. Hole count is assumed to be eight; individual flutes and schools differ, especially Ma and upper notes.</p>
+      <p>Half-hole symbols are approximate and do not specify an exact amount of coverage. For Ma and the following notes, the flute may use a higher acoustic resonance; if you hear a lower octave, adjust the angle and speed of your air stream gently rather than blowing forcefully. The Carnatic swara register remains relative to {{ sa.name }} Sa.</p>
+      <p><template v-if="sameScale(scale,defaultScale)">Only Sa and R₂ use fingerings you reported for F5. Other patterns are teaching references to try and confirm.</template><template v-else>All fingerings for this scale are teaching references to try and confirm on your flute.</template> Hole count is assumed to be eight; individual flutes and schools differ, especially Ma and upper notes.</p>
       <ul><li><a href="https://aadishabdam.blogspot.com/2017/01/lecture-2-playing-techniques.html" target="_blank" rel="noopener noreferrer">Aadishabdam — Carnatic flute playing techniques</a></li><li><a href="https://breathemusicacademy.com/wp-content/uploads/2024/03/Getting-started-on-Carnatic-Flute-Blowing-and-basic-exercises.pdf#page=12" target="_blank" rel="noopener noreferrer">Breathe Music Academy — introductory fingering chart</a></li><li><a href="https://www.urbanpro.com/indian-instrumental-music/flute-lessons" target="_blank" rel="noopener noreferrer">T. S. Narayana Swamy — note and register guidance</a></li><li><a href="https://jeevanam.org/ragaas/index.php" target="_blank" rel="noopener noreferrer">Melakarta scales — raga note sequences</a></li></ul>
     </details>
   </section>

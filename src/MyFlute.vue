@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import {computed} from 'vue'
+import {scalePitch,type FluteScale} from './fluteScale'
 import ToneButton from './ToneButton.vue'
 import { cmPerInch, effectiveLengthCm, fluteComparison, fluteMeasurements, idealFrequency, myFlute, soundSpeed } from './fluteAcoustics'
 import { noteAt } from './swaras'
 
-defineProps<{ selectedSa: string }>()
+const props=defineProps<{scale:FluteScale}>()
+const selected=computed(()=>scalePitch(props.scale))
+const selectedOctaves=computed(()=>[-12,0,12].map((offset,i)=>{const pitch=scalePitch(props.scale,offset);return {...pitch,length:effectiveLengthCm(pitch.frequency),register:['Lower','Middle','Upper'][i]}}))
 const emit = defineEmits<{ useMySa: [] }>()
 const sa = noteAt(myFlute.tonic, myFlute.octave, 0)
 const openLength = myFlute.firstOpenHoleInches * cmPerInch
@@ -23,16 +27,17 @@ const scale = Math.max(...comparisons.map(row => row.length))
   <section class="panel flute-profile">
     <div class="profile-top">
       <div>
-        <p class="profile-label">My Carnatic bamboo flute</p>
-        <div class="profile-pitch"><strong>{{ sa.name }}</strong><ToneButton :pitch="sa" /></div>
-        <p class="profile-frequency">{{ sa.frequency.toFixed(2) }} Hz · Sa (Madhya Sthayi)</p>
+        <p class="profile-label">Selected flute Sa</p>
+        <div class="profile-pitch"><strong>{{ selected.name }}</strong><ToneButton :pitch="selected" /></div>
+        <p class="profile-frequency">{{ selected.frequency.toFixed(2) }} Hz · Sa (Madhya Sthayi)</p>
       </div>
       <div class="profile-action">
-        <button v-if="selectedSa !== sa.name" type="button" @click="emit('useMySa')">Use F5 as Sa</button>
+        <button v-if="selected.name !== sa.name" type="button" @click="emit('useMySa')">Use F5 as Sa</button>
         <span v-else class="selected-sa">F5 is your selected Sa</span>
         <a href="#pitch-detector">Open pitch detector →</a>
       </div>
     </div>
+    <p><strong>Measured F5 flute (original example).</strong> The measurements below describe your original F5 instrument, not every selected scale.</p>
     <p>Two finger holes closed, starting from the blowing hole. The tuner has detected F5 with this fingering, and your measurements strongly suggest that F5 is the flute's natural Sa.</p>
     <div class="flute-sketch" role="img" aria-label="Schematic bamboo flute: blowing hole, holes one and two closed, hole three and subsequent holes open. Eight finger holes assumed.">
       <div class="hole-numbers" aria-hidden="true"><span>Blow</span><span v-for="n in 8" :key="n">{{ n }}</span></div>
@@ -88,11 +93,11 @@ const scale = Math.max(...comparisons.map(row => row.length))
 
   <section class="panel">
     <h2>My Sa and the different octaves</h2>
-    <p>Doubling a frequency raises it one octave. With F5 as middle Sa, F4 becomes lower Sa and F6 becomes upper Sa. These are reference pitches, not a guarantee your flute can produce every register.</p>
+    <p>Doubling a frequency raises it one octave. With {{ selected.name }} as middle Sa, {{ selectedOctaves[0].name }} becomes lower Sa and {{ selectedOctaves[2].name }} becomes upper Sa. These are reference pitches, not a guarantee your flute can produce every register.</p>
     <div class="table-scroll">
       <table class="octave-table">
         <thead><tr><th>Note</th><th>Frequency</th><th>Acoustic length</th><th>Carnatic register</th></tr></thead>
-        <tbody><tr v-for="pitch in fluteComparison.slice(1)" :key="pitch.name" :class="{highlighted:pitch.octave === 5}"><th scope="row">{{ pitch.name }} <ToneButton :pitch="pitch" compact /></th><td>{{ pitch.frequency.toFixed(2) }} Hz</td><td>{{ pitch.length.toFixed(2) }} cm</td><td>{{ ['Lower', 'Middle', 'Upper'][pitch.octave - 4] }}</td></tr></tbody>
+        <tbody><tr v-for="pitch in selectedOctaves" :key="pitch.name" :class="{highlighted:pitch.register === 'Middle'}"><th scope="row">{{ pitch.name }} <ToneButton :pitch="pitch" compact /></th><td>{{ pitch.frequency.toFixed(2) }} Hz</td><td>{{ pitch.length.toFixed(2) }} cm</td><td>{{ pitch.register }}</td></tr></tbody>
       </table>
     </div>
     <p class="fine">Values use equal temperament with A4 = 440 Hz. For a higher harmonic, the length column indicates the equivalent ideal pipe's fundamental length, not an actual change in the flute's length.</p>

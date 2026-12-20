@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { scalePitch, sameScale, type FluteScale } from './fluteScale'
 import AttemptFeedback from './AttemptFeedback.vue'
 import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
@@ -9,11 +10,13 @@ import { basicExercises, exercises, targets, entryTargets, practiceSettings, Pra
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
-const props = defineProps<{ course?: 'sarali' }>()
+const props = defineProps<{ course?: 'sarali'; scale:FluteScale }>()
 const sarali = props.course === 'sarali'
 const choices = sarali ? saraliExercises : basicExercises
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
-const lastPractice = log.value.find(entry => choices.some(c=>c.id===entry.exercise))
+const sa=computed(()=>scalePitch(props.scale))
+const scaleLog=computed(()=>log.value.filter(entry=>sameScale(entry.scale,props.scale)))
+const lastPractice = scaleLog.value.find(entry => choices.some(c=>c.id===entry.exercise))
 const raga = ref<PracticeRaga>(lastPractice?.raga ?? (sarali ? 'harikambhoji' : 'shankarabharanam'))
 const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
@@ -23,8 +26,8 @@ const repetitions=ref(initialSettings.repetitions)
 const holdSeconds=ref(initialSettings.holdSeconds)
 const difficulty=ref<Difficulty>(lastPractice?.settings?.difficulty ? initialSettings.difficulty : 'beginner')
 const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
-const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value))
-const notesPerRep=computed(()=>targets(raga.value,exercise.value,1).length)
+const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale))
+const notesPerRep=computed(()=>targets(raga.value,exercise.value,1,props.scale).length)
 const steadySa = computed(() => exercise.value==='sa')
 const tone = inject(toneKey)!
 const previewButton = Symbol('exercise-preview')
@@ -39,8 +42,8 @@ const progress = ref(0)
 const release = ref(false)
 const latest = ref<number | null>(null)
 const result = ref<PracticeResult | null>(null)
-const history = computed(() => log.value.filter((entry): entry is PracticeResult => !isAttempt(entry)))
-const attempts = computed(() => log.value.filter(isAttempt))
+const history = computed(() => scaleLog.value.filter((entry): entry is PracticeResult => !isAttempt(entry)))
+const attempts = computed(() => scaleLog.value.filter(isAttempt))
 const savedNotice = ref('')
 let attempt: PracticeAttempt | null = null
 let lastSavedAt = -Infinity
@@ -70,7 +73,7 @@ function onSample(frequency: number | null, now: number) {
   latest.value = frequency
   if (!session) {
     session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units*holdSeconds.value), tolerance.value)
-    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
+    attempt = {scale:{...props.scale},id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
     checkpoint(now)
   }
   const previousIndex = session.index
@@ -79,7 +82,7 @@ function onSample(frequency: number | null, now: number) {
   progress.value = session.progress
   release.value = session.needsRelease
   if (session.done) {
-    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings}
+    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings,scale:attempt?.scale}
     savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
     attempt = null
     stop()
@@ -89,7 +92,7 @@ function onSample(frequency: number | null, now: number) {
 const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample)
 const active = computed(() => state.value === 'listening' || state.value === 'requesting')
 const target = computed(() => sequence.value[Math.min(previewIndex.value ?? index.value, sequence.value.length-1)])
-const reading = computed(() => matchFingeringPitch(latest.value, raga.value, true))
+const reading = computed(() => matchFingeringPitch(latest.value, raga.value, true,props.scale))
 const cents = computed(() => latest.value === null ? null : 1200 * Math.log2(latest.value / target.value.frequency))
 const inTune = computed(() => cents.value !== null && Math.abs(cents.value) <= tolerance.value)
 const feedback = computed(() => {
@@ -137,7 +140,7 @@ function playDemo() {
 onBeforeUnmount(() => { finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
 watch([raga,exercise], () => {
   reset(); guideStart.value = null; emit('change')
-  const last=log.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
+  const last=scaleLog.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
   const settings=practiceSettings(exercise.value,last?.settings)
   repetitions.value=settings.repetitions;holdSeconds.value=settings.holdSeconds
   if(last?.settings?.difficulty) difficulty.value=settings.difficulty
@@ -164,7 +167,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
     <div class="setup">
       <label>Raga<select v-model="raga" :disabled="active"><option v-for="item in ragas.filter(r => r.id !== 'all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       <label>Exercise<select v-model="exercise" :disabled="active"><option v-for="item in choices" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></select></label>
-      <div class="setup-tonic"><small>My flute</small><strong>F5 Sa · 698.46 Hz</strong></div>
+      <div class="setup-tonic"><small>My flute</small><strong>{{ sa.name }} Sa · {{ sa.frequency.toFixed(2) }} Hz</strong></div>
     </div>
     <div v-if="sarali" class="exercise-panel tala-panel">
       <div class="section-top"><button class="action secondary" :disabled="active || lessonIndex===0" @click="moveLesson(-1)">← Previous</button><strong>Lesson {{ lessonIndex+1 }} of 14 · {{ completedLessons }} practiced</strong><button class="action secondary" :disabled="active || lessonIndex===13" @click="moveLesson(1)">Next →</button></div>

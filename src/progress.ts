@@ -1,3 +1,4 @@
+import { defaultScale, sameScale, type FluteScale } from './fluteScale.ts'
 import { fingeringCards } from './fingeringChart.ts'
 import { exercises, targets, entryTargets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
 
@@ -10,13 +11,13 @@ function validNote(n: NoteResult | null): n is NoteResult {
     Number.isFinite(n.meanError) && Number.isFinite(n.holdMs) && Number.isFinite(n.acquisitionMs) && n.holdMs >= 0 && n.acquisitionMs >= 0
 }
 
-export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga, exercise: ExerciseId | 'all' = 'all') {
-  const sessions = history.filter(s => s.raga === raga && (exercise === 'all' || s.exercise === exercise) &&
+export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga, exercise: ExerciseId | 'all' = 'all', scale:FluteScale=defaultScale) {
+  const sessions = history.filter(s => sameScale(s.scale,scale) && s.raga === raga && (exercise === 'all' || s.exercise === exercise) &&
     Number.isFinite(Date.parse(s.date)) && [s.score,s.accuracy,s.intonation,s.stability].every(validScore) &&
     Number.isFinite(s.durationMs) && s.durationMs >= 0 &&
     exercises.some(e => e.id === s.exercise) && s.notes.length === entryTargets(s).length && s.notes.every(validNote))
     .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
-  const cards = fingeringCards(raga, true)
+  const cards = fingeringCards(raga, true,scale)
   const swaras = cards.map(card => {
     const observations = sessions.flatMap((session, i) => entryTargets(session).flatMap((target,j) =>
       target.offset === card.offset ? [{ note: session.notes[j], session: i }] : []))
@@ -49,7 +50,7 @@ export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga,
 }
 
 // History has no implicit raga filter, so every session is discoverable.
-export function filterPracticeLog(log: PracticeLogEntry[], raga: PracticeRaga|'all'='all', exercise: ExerciseId|'all'='all') {
-  return log.filter(e=>(raga==='all'||e.raga===raga)&&(exercise==='all'||e.exercise===exercise))
+export function filterPracticeLog(log: PracticeLogEntry[], raga: PracticeRaga|'all'='all', exercise: ExerciseId|'all'='all', scale?:FluteScale) {
+  return log.filter(e=>(!scale||sameScale(e.scale,scale))&&(raga==='all'||e.raga===raga)&&(exercise==='all'||e.exercise===exercise))
     .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))
 }

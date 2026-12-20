@@ -6,9 +6,9 @@ import MyFlute from './MyFlute.vue'
 import FingeringChart from './FingeringChart.vue'
 import GuidedPractice from './GuidedPractice.vue'
 import PracticeProgress from './PracticeProgress.vue'
-import { myFlute } from './fluteAcoustics'
+import { defaultScale, readScale, scaleId, scaleOptions, scalePitch, scaleStorageKey } from './fluteScale'
 import { TonePlayer, toneKey, createToneControls, type ToneSound } from './tonePlayer'
-import { families, noteAt, pitchNames, swaras } from './swaras'
+import { families, noteAt, swaras } from './swaras'
 
 const toneSound = ref<ToneSound>('flute')
 const volume = ref(60)
@@ -17,23 +17,35 @@ const { playing, playingName, audioError, stop: stopTone } = toneControls
 provide(toneKey, toneControls)
 watch([toneSound, volume], stopTone)
 onUnmounted(stopTone)
-// Foundational examples stay anchored to the learner's actual flute, even
-// when the transposable reference table is set to a different tonic.
-const exampleSa = noteAt(myFlute.tonic, myFlute.octave, 0)
-const exampleRi1 = noteAt(myFlute.tonic, myFlute.octave, 1)
-const exampleRi2 = noteAt(myFlute.tonic, myFlute.octave, 2)
-const exampleUpperSa = noteAt(myFlute.tonic, myFlute.octave, 12)
-const exampleMa1 = noteAt(myFlute.tonic, myFlute.octave, 5)
-const exampleMa2 = noteAt(myFlute.tonic, myFlute.octave, 6)
+const fluteScale=ref(readScale({getItem:key=>localStorage.getItem(key)}))
+const selectedScale=computed({
+  get:()=>scaleId(fluteScale.value),
+  set:(id:string)=>{
+    const choice=scaleOptions.flatMap(g=>g.options).find(o=>o.id===id)
+    if(choice) fluteScale.value={...choice.scale}
+  }
+})
+const tonic=computed(()=>fluteScale.value.tonic)
+const octave=computed(()=>fluteScale.value.octave)
+const exampleSa=computed(()=>scalePitch(fluteScale.value))
+const exampleRi1=computed(()=>scalePitch(fluteScale.value,1))
+const exampleRi2=computed(()=>scalePitch(fluteScale.value,2))
+const exampleUpperSa=computed(()=>scalePitch(fluteScale.value,12))
+const exampleMa1=computed(()=>scalePitch(fluteScale.value,5))
+const exampleMa2=computed(()=>scalePitch(fluteScale.value,6))
+watch(fluteScale,scale=>{
+  stopTone()
+  try{localStorage.setItem(scaleStorageKey,JSON.stringify(scale))}catch{/* Preference stays active for this visit. */}
+})
 
 const buildCommit = document.querySelector('meta[name="build-commit"]')?.getAttribute('content') || 'local'
 const lessons = [
   { id: 'sound', title: 'Sound and pitch', description: 'Frequency, note names and octaves.', intro: 'Begin with the sounds your flute makes. You do not need to know any music theory.' },
   { id: 'swaras', title: 'Sa and swaras', description: 'Understand Carnatic note names.', intro: 'Now that you understand pitch, learn how Carnatic music names notes around a starting note called Sa.' },
   { id: 'swara-reference', title: 'Swara reference', description: 'Look up notes for your scale.', intro: 'Use this table whenever you need to look up a swara or its matching note on a tuner.' },
-  { id: 'my-flute', title: 'My flute', description: 'Measurements, acoustics and F5 Sa.', intro: 'Understand your own bamboo flute and the physics behind its pitch.' },
+  { id: 'my-flute', title: 'My flute', description: 'Flute measurements and acoustic reference.', intro: 'Understand your own bamboo flute and the physics behind its pitch.' },
   { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
-  { id: 'fingering-chart', title: 'Fingering chart', description: '12 pitches and raga fingerings.', intro: 'Explore the finger positions and listen to each reference note on your F5 flute.' },
+  { id: 'fingering-chart', title: 'Fingering chart', description: '12 pitches and raga fingerings.', intro: 'Explore the finger positions and listen to each reference note on your selected flute scale.' },
   { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
   { id: 'guided-practice', title: 'Guided practice', description: 'Play exercises and track progress.', intro: 'Play each swara at your own pace. Hold it steadily to move to the next note.' },
   { id: 'sarali-varisai', title: 'Sarali Varisai', description: '14 traditional exercises and tala.', intro: 'Learn one traditional exercise at a time.' },
@@ -64,9 +76,7 @@ async function handleHashChange() {
 onMounted(() => window.addEventListener('hashchange', handleHashChange))
 onUnmounted(() => window.removeEventListener('hashchange', handleHashChange))
 
-const tonic = ref<number>(myFlute.tonic)
-const octave = ref<number>(myFlute.octave)
-function useMySa() { tonic.value = myFlute.tonic; octave.value = myFlute.octave }
+function useMySa() { fluteScale.value={...defaultScale} }
 const tonicLabel = computed(() => noteAt(tonic.value, octave.value, 0).name)
 const positions = computed(() => Array.from({ length: 12 }, (_, offset) => ({
   offset,
@@ -89,7 +99,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span>Carnatic Flute <strong>Companion</strong></span>
     </a>
-    <span class="instrument">Carnatic venu · {{ ['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson) ? exampleSa.name : tonicLabel }} Sa</span>
+    <div class="instrument global-scale"><label for="global-sa">Flute Sa</label><select id="global-sa" v-model="selectedScale"><optgroup v-for="group in scaleOptions" :key="group.octave" :label="'Octave '+group.octave"><option v-for="option in group.options" :key="option.id" :value="option.id">{{ option.name }}</option></optgroup></select><span>{{ exampleSa.frequency.toFixed(2) }} Hz</span></div>
   </header>
   <div class="layout">
     <aside class="sidebar">
@@ -127,7 +137,7 @@ watch([tonic, octave, activeLesson], stopTone)
           <div><dt>Pitch</dt><dd>How high or low a sound is. A low flute note sounds deep; a high note sounds higher and lighter. Pitch is different from loudness: a note can be high and still be quiet.</dd></div>
           <div><dt>Frequency (Hz)</dt><dd>Sound is caused by vibrations. Frequency counts how many times something vibrates in one second. If the flute's air vibrates {{ exampleRi2.frequency.toFixed(0) }} times per second, its frequency is {{ exampleRi2.frequency.toFixed(0) }} Hz. <ToneButton :pitch="exampleRi2" compact /> Faster vibrations generally mean a higher pitch.</dd></div>
           <div><dt>Western note names ({{ exampleSa.name }}, {{ exampleRi2.name }})</dt><dd>Western music names its notes A, B, C, D, E, F and G. The number tells us which range of high or low notes we mean. For example, {{ exampleUpperSa.name }} <ToneButton :pitch="exampleUpperSa" compact /> is a higher version of {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact />.</dd></div>
-          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). {{ exampleRi1.name }} (F sharp) <ToneButton :pitch="exampleRi1" compact /> is one step above {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact />; {{ exampleRi2.name }} <ToneButton :pitch="exampleRi2" compact /> is two steps above {{ exampleSa.name }}. {{ exampleMa1.name }} (B flat) <ToneButton :pitch="exampleMa1" compact /> is one step below {{ exampleMa2.name }} <ToneButton :pitch="exampleMa2" compact />.</dd></div>
+          <div><dt>Semitone, sharp and flat</dt><dd>A semitone is one small step on a piano keyboard (including black keys). {{ exampleRi1.name }} <ToneButton :pitch="exampleRi1" compact /> is one step above {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact />; {{ exampleRi2.name }} <ToneButton :pitch="exampleRi2" compact /> is two steps above {{ exampleSa.name }}. {{ exampleMa1.name }} <ToneButton :pitch="exampleMa1" compact /> is one step below {{ exampleMa2.name }} <ToneButton :pitch="exampleMa2" compact />.</dd></div>
           <div><dt>Octave and sthayi</dt><dd>Play {{ exampleSa.name }} <ToneButton :pitch="exampleSa" compact /> ({{ exampleSa.frequency.toFixed(2) }} Hz), then {{ exampleUpperSa.name }} <ToneButton :pitch="exampleUpperSa" compact /> ({{ exampleUpperSa.frequency.toFixed(2) }} Hz). They sound similar, but {{ exampleUpperSa.name }} has twice the frequency. The distance between them is one octave. Sthayi is the range you are playing in, such as middle or upper.</dd></div>
         </dl>
         <div class="concept"><b>Try it:</b> Play any steady note, then uncover one finger hole while playing. Notice how the pitch changes. If you use a tuner, watch the frequency change too.</div>
@@ -170,18 +180,15 @@ watch([tonic, octave, activeLesson], stopTone)
         <h3>Why can R₂ and G₁ be the same pitch?</h3>
         <p>Keep Sa at {{ exampleSa.name }}. In the raga Shankarabharanam, the {{ exampleRi2.name }} pitch <ToneButton :pitch="exampleRi2" compact /> is named R₂ (a form of Ri). In the raga Ganamurti, {{ exampleRi1.name }} <ToneButton :pitch="exampleRi1" compact /> is already used as Ri (R₁), so the {{ exampleRi2.name }} pitch is named G₁ (a form of Ga). It is the same basic pitch but has a different name.</p>
         <p class="fine">You can use the same basic finger position for the two names. When playing a raga, small changes of pitch and expressive movements may differ. The tuner only tells you the pitch; it cannot tell you which raga you are playing.</p>
-        <a class="terms-link" href="#swara-reference">Try changing Sa in the swara reference →</a>
+        <a class="terms-link" href="#swara-reference">Explore the swara reference →</a>
       </section>
       <section v-if="activeLesson === 'swara-reference'" id="reference" class="panel swara-reference">
         <div class="section-header">
           <div>
             <h2>12 pitch positions</h2>
-            <p>All sixteen swara names fit into twelve pitch positions. Choose your flute's Sa and octave to see the matching notes and tuner frequencies.</p>
+            <p>All sixteen swara names fit into twelve pitch positions. The notes and frequencies below follow the global Flute Sa setting.</p>
           </div>
-          <div class="controls">
-            <label>Sa<select v-model.number="tonic" aria-label="Sa note"><option v-for="(name, i) in pitchNames" :key="name" :value="i">{{ name }}</option></select></label>
-            <label>Octave<select v-model.number="octave" aria-label="Sa octave"><option v-for="n in [3,4,5]" :key="n" :value="n">{{ n }}</option></select></label>
-          </div>
+
         </div>
         <div class="table-scroll reference-table">
           <table>
@@ -198,7 +205,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <p class="fine"><span class="shared-key" aria-hidden="true"></span> Shaded rows show two swara names that have the same basic pitch. Upper Sa is {{ upperSa.name }} ({{ upperSa.frequency.toFixed(2) }} Hz) <ToneButton :pitch="upperSa" compact />, one octave above {{ tonicLabel }}.</p>
         <p class="fine">These frequencies match the usual piano and digital tuner settings (A4 = 440 Hz). The exact pitch of a Carnatic note may vary slightly depending on how it is played.</p>
       </section>
-      <MyFlute v-if="activeLesson === 'my-flute'" :selected-sa="tonicLabel" @use-my-sa="useMySa" />
+      <MyFlute v-if="activeLesson === 'my-flute'" :scale="fluteScale" @use-my-sa="useMySa" />
       <section v-if="activeLesson === 'flute-practice'" id="flute" class="panel">
         <h2>Finding Sa and Ri</h2>
         <p>On many Carnatic bamboo flutes, you can play Sa by covering the first two finger holes nearest your mouth. Lift the second finger to try R₂. Check these notes with a tuner, because your flute may be different.</p>
@@ -224,11 +231,11 @@ watch([tonic, octave, activeLesson], stopTone)
         </ol>
         <p class="fine">You are ready for the next lesson when you can explain the difference between a swara and its pitch position, and identify Sa and at least one Ri on your flute.</p>
       </section>
-      <FingeringChart v-if="activeLesson === 'fingering-chart'" @change="stopTone" />
-      <PracticeProgress v-if="activeLesson === 'progress'" />
-      <GuidedPractice v-if="activeLesson === 'guided-practice'" @change="stopTone" />
-      <GuidedPractice v-if="activeLesson === 'sarali-varisai'" course="sarali" @change="stopTone" />
-      <PitchDetector v-if="activeLesson === 'pitch-detector'" v-model:tonic="tonic" v-model:octave="octave" @start="stopTone" />
+      <FingeringChart v-if="activeLesson === 'fingering-chart'" :scale="fluteScale" :key="selectedScale" @change="stopTone" />
+      <PracticeProgress v-if="activeLesson === 'progress'" :scale="fluteScale" :key="selectedScale" />
+      <GuidedPractice v-if="activeLesson === 'guided-practice'" :scale="fluteScale" :key="'guided-'+selectedScale" @change="stopTone" />
+      <GuidedPractice v-if="activeLesson === 'sarali-varisai'" :scale="fluteScale" :key="'sarali-'+selectedScale" course="sarali" @change="stopTone" />
+      <PitchDetector v-if="activeLesson === 'pitch-detector'"  :tonic="tonic" :octave="octave" :key="selectedScale" @start="stopTone" />
       <nav class="lesson-pagination" aria-label="Continue learning">
         <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>
         <span v-else></span>
