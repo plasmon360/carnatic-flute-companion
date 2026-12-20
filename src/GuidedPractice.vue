@@ -5,7 +5,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, targets, entryTargets, practiceSettings, PracticeSession, tolerance, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, targets, entryTargets, practiceSettings, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
@@ -21,6 +21,8 @@ function moveLesson(delta: number) { const next = choices[lessonIndex.value + de
 const initialSettings=practiceSettings(exercise.value,lastPractice?.settings)
 const repetitions=ref(initialSettings.repetitions)
 const holdSeconds=ref(initialSettings.holdSeconds)
+const difficulty=ref<Difficulty>(lastPractice?.settings?.difficulty ? initialSettings.difficulty : 'beginner')
+const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
 const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value))
 const notesPerRep=computed(()=>targets(raga.value,exercise.value,1).length)
 const steadySa = computed(() => exercise.value==='sa')
@@ -67,8 +69,8 @@ function onSample(frequency: number | null, now: number) {
   if (state.value !== 'listening') return
   latest.value = frequency
   if (!session) {
-    session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units*holdSeconds.value))
-    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value}}
+    session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units*holdSeconds.value), tolerance.value)
+    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
     checkpoint(now)
   }
   const previousIndex = session.index
@@ -89,7 +91,7 @@ const active = computed(() => state.value === 'listening' || state.value === 're
 const target = computed(() => sequence.value[Math.min(previewIndex.value ?? index.value, sequence.value.length-1)])
 const reading = computed(() => matchFingeringPitch(latest.value, raga.value, true))
 const cents = computed(() => latest.value === null ? null : 1200 * Math.log2(latest.value / target.value.frequency))
-const inTune = computed(() => cents.value !== null && Math.abs(cents.value) <= tolerance)
+const inTune = computed(() => cents.value !== null && Math.abs(cents.value) <= tolerance.value)
 const feedback = computed(() => {
   if (state.value === 'error') return message.value
   if (state.value === 'requesting') return 'Waiting for microphone permission…'
@@ -138,8 +140,9 @@ watch([raga,exercise], () => {
   const last=log.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
   const settings=practiceSettings(exercise.value,last?.settings)
   repetitions.value=settings.repetitions;holdSeconds.value=settings.holdSeconds
+  if(last?.settings?.difficulty) difficulty.value=settings.difficulty
 })
-watch([repetitions,holdSeconds],()=>{ reset(); tone.stop() })
+watch([repetitions,holdSeconds,difficulty],()=>{ reset(); tone.stop() })
 watch([bpm,speed], () => { guideStart.value = null; if (previewing.value) tone.stop() })
 const completedLessons = computed(() => new Set(history.value.filter(h => h.raga === raga.value && choices.some(c => c.id === h.exercise)).map(h=>h.exercise)).size)
 const lessonAttempts = computed(() => attempts.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
@@ -150,7 +153,7 @@ const resultSequence=computed(()=>result.value?entryTargets(result.value):[])
 async function showResult(item: PracticeResult) {
   tone.stop()
   const settings=practiceSettings(item.exercise,item.settings)
-  repetitions.value=settings.repetitions; holdSeconds.value=settings.holdSeconds
+  repetitions.value=settings.repetitions; holdSeconds.value=settings.holdSeconds; difficulty.value=settings.difficulty
   await nextTick()
   result.value=item; index.value=sequence.value.length; savedNotice.value='Viewing a previously saved result.'
 }
@@ -175,6 +178,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
     </div>
     <div class="exercise-panel">
       <div class="setup practice-options">
+        <label>Difficulty<select v-model="difficulty" :disabled="active || previewing"><option v-for="d in difficulties" :key="d.id" :value="d.id">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
         <label>{{ sarali ? 'Hold time per unit' : 'Hold each note' }}<select v-model.number="holdSeconds" :disabled="active || previewing"><option v-for="s in [1,2,3,4,5]" :key="s" :value="s">{{ s }} {{ s===1?'second':'seconds' }}</option></select></label>
         <label>{{ steadySa ? 'Sa repetitions' : 'Repeat full sequence' }}<select v-model.number="repetitions" :disabled="active || previewing"><option v-for="n in (sarali?[1,2,3,4,5]:[1,2,3,4,5,6,7,8,9,10])" :key="n" :value="n">{{ n }} {{ n===1?'time':'times' }}</option></select></label>
         <div class="setup-tonic"><small>Minimum playing time</small><strong>{{ sequence.reduce((sum,n)=>sum+n.units,0)*holdSeconds }} s</strong></div>
@@ -203,8 +207,8 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
           <small>Live pitch</small>
           <div class="note-big">{{ active ? reading?.nearest.name ?? '—' : '—' }}</div>
           <small>{{ active && latest !== null ? latest.toFixed(2) + ' Hz' : 'Waiting for sound' }} <span v-if="active && cents !== null"> · {{ cents > 0 ? '+' : '' }}{{ cents.toFixed(1) }} cents from target</span></small>
-          <div class="meter"><span class="zero"></span><span v-if="active && cents !== null" class="needle" :style="{ left: (50 + Math.max(-50,Math.min(50,cents))) + '%' }"></span></div>
-          <div class="meter-labels"><span>Flat</span><span>In tune</span><span>Sharp</span></div>
+          <div class="meter" :style="{ background: 'linear-gradient(90deg,#e8d7cb 0% '+(50-tolerance)+'%,#c9e6d8 '+(50-tolerance)+'% '+(50+tolerance)+'%,#e8d7cb '+(50+tolerance)+'% 100%)' }"><span class="zero"></span><span v-if="active && cents !== null" class="needle" :style="{ left: (50 + Math.max(-50,Math.min(50,cents))) + '%' }"></span></div>
+          <div class="meter-labels"><span>Flat</span><span>In tune ±{{ tolerance }}¢</span><span>Sharp</span></div>
           <div class="hold-label"><span>{{ release && active ? 'Stop blowing briefly' : 'Hold steady' }}{{ release && active ? '' : ' · '+(target.units*holdSeconds)+' s' }}</span><strong>{{ (progress*target.units*holdSeconds).toFixed(1) }} / {{ target.units*holdSeconds }} s</strong></div>
           <progress :value="progress" max="1" aria-label="Steady note progress"></progress>
         </div>
@@ -231,7 +235,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p v-if="!lessonHistory.length" class="fine">No completed sessions yet.</p>
       <template v-else>
         <div class="metrics"><div><small>Best score</small><strong>{{ Math.max(...lessonHistory.map(h => h.score)) }}%</strong></div><div><small>Practice time</small><strong>{{ Math.round((lessonHistory.reduce((sum,h) => sum+h.durationMs,0)+lessonAttempts.reduce((sum,h)=>sum+h.durationMs,0))/1000) }} s</strong></div><div><small>Latest score</small><strong>{{ lessonHistory[0].score }}%</strong></div></div>
-        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Settings</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ practiceSettings(item.exercise,item.settings).repetitions }}× · {{ practiceSettings(item.exercise,item.settings).holdSeconds }} s</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
+        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Settings</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ practiceSettings(item.exercise,item.settings).repetitions }}× · {{ practiceSettings(item.exercise,item.settings).holdSeconds }} s · {{ difficultyFor(item.settings?.difficulty).name }}</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
       </template>
       <div v-if="lessonAttempts.length" class="table-scroll"><table><thead><tr><th>Incomplete attempt</th><th>Notes completed</th><th>Time</th><th>Note feedback</th></tr></thead><tbody><tr v-for="item in lessonAttempts" :key="item.id"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ item.completedNotes }} / {{ item.totalNotes }}</td><td>{{ seconds(item.durationMs) }}</td><td><AttemptFeedback :attempt="item" /></td></tr></tbody></table></div>
       <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. No audio recordings are saved.</p>

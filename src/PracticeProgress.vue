@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ragas } from './fingeringChart'
-import { basicExercises, exercises, readPracticeLog, isAttempt, entryTargets, practiceSettings, deletePracticeEntry, attemptNotes, summarizeAttempt, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
+import { basicExercises, exercises, readPracticeLog, isAttempt, entryTargets, practiceSettings, difficultyFor, deletePracticeEntry, attemptNotes, summarizeAttempt, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
 import { saraliExercises } from './sarali'
 import { summarizeProgress, filterPracticeLog } from './progress'
 
@@ -68,7 +68,7 @@ const y = (p:number)=>174-p*1.5
                 <td><div class="actions"><button class="view" :aria-expanded="selected===entry" @click="toggleDetails(entry)">{{ selected===entry?'Close':'Details' }}</button><button class="delete" :aria-label="'Delete '+exerciseName(entry.exercise)+' log from '+dateLabel(entry.date)" @click="removeEntry(entry)">Delete</button></div></td>
               </tr>
               <tr v-if="selected===entry" class="detail-row"><td colspan="6">
-                <div class="detail-heading"><strong>{{ isAttempt(entry) ? 'Feedback on accepted notes' : 'Session results' }}</strong><span>{{ notesCount(entry) }} notes · {{ practiceSettings(entry.exercise,entry.settings).repetitions }} repetitions · {{ practiceSettings(entry.exercise,entry.settings).holdSeconds }} s/unit</span></div>
+                <div class="detail-heading"><strong>{{ isAttempt(entry) ? 'Feedback on accepted notes' : 'Session results' }}</strong><span>{{ notesCount(entry) }} notes · {{ practiceSettings(entry.exercise,entry.settings).repetitions }} repetitions · {{ practiceSettings(entry.exercise,entry.settings).holdSeconds }} s/unit · {{ difficultyFor(entry.settings?.difficulty).name }} (±{{ difficultyFor(entry.settings?.difficulty).cents }}¢)</span></div>
                 <div v-if="selectedMetrics" class="detail-metrics">
                   <div><small>Note accuracy</small><strong>{{ selectedMetrics.accuracy }}%</strong><span>Correct notes</span></div>
                   <div><small>Intonation</small><strong>{{ selectedMetrics.intonation }}%</strong><span>Pitch closeness</span></div>
@@ -87,7 +87,7 @@ const y = (p:number)=>174-p*1.5
     <details v-if="completed.length" class="section-card analysis">
       <summary>Learning trends &amp; swara performance</summary>
       <div class="analysis-body">
-        <p class="fine">Completed sessions in {{ ragaName(analysisRaga) }}{{ raga==='all' ? ' (most recent practiced raga; choose a raga above to change)' : '' }}. {{ exercise==='all' ? 'Choose one exercise and compare similar hold durations and repetition counts.' : exerciseName(exercise)+'. Hold durations and repetition counts may differ.' }}</p>
+        <p class="fine">Completed sessions in {{ ragaName(analysisRaga) }}{{ raga==='all' ? ' (most recent practiced raga; choose a raga above to change)' : '' }}. {{ exercise==='all' ? 'Choose one exercise and compare similar difficulty, hold durations and repetition counts.' : exerciseName(exercise)+'. Difficulty, hold durations and repetition counts may differ.' }}</p>
         <div v-if="stats.weakest&&stats.recommended" class="recommendation"><strong>Focus on {{ stats.weakest.symbol }} · {{ stats.weakest.pitch }}</strong><p>Lowest recent swara score: {{ stats.weakest.score }}%. Try {{ stats.recommended.name }} in this raga.</p></div>
         <div v-if="stats.recent.length>=2">
           <div class="heading"><h3>Overall score over time</h3><span>Last {{ stats.recent.length }} completed sessions</span></div>

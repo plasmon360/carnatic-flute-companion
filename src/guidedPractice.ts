@@ -16,13 +16,21 @@ export const exercises = [...basicExercises, ...saraliExercises]
 export function isSarali(id: ExerciseId): id is SaraliId { return id.startsWith('sarali-') }
 export const holdMs = 1000
 export const tolerance = 25
-export type PracticeSettings = {repetitions:number; holdSeconds:number}
+export const difficulties = [
+  {id:'beginner',name:'Beginner',cents:40},
+  {id:'intermediate',name:'Intermediate',cents:25},
+  {id:'advanced',name:'Advanced',cents:15},
+] as const
+export type Difficulty = typeof difficulties[number]['id']
+export type PracticeSettings = {repetitions:number; holdSeconds:number; difficulty?:Difficulty}
+export function difficultyFor(id?:Difficulty) { return difficulties.find(d=>d.id===id)??difficulties[1] }
 export const defaultRepetitions = (exercise:ExerciseId)=>exercise==='sa'?3:1
-export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings):PracticeSettings {
+export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings):Required<PracticeSettings> {
   const max=isSarali(exercise)?5:10
   return {
     repetitions: settings && Number.isInteger(settings.repetitions) && settings.repetitions>=1 && settings.repetitions<=max ? settings.repetitions : defaultRepetitions(exercise),
     holdSeconds: settings && [1,2,3,4,5].includes(settings.holdSeconds) ? settings.holdSeconds : 1,
+    difficulty:difficultyFor(settings?.difficulty).id,
   }
 }
 export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise)) {
@@ -57,7 +65,8 @@ export class PracticeSession {
   readonly frequencies: readonly number[]
   readonly started: number
   readonly durations: readonly number[]
-  constructor(frequencies: readonly number[], started: number, durations: readonly number[] = frequencies.map(()=>1)) { this.frequencies = frequencies; this.started = started; this.targetStart = started; this.durations = durations }
+  readonly toleranceCents: number
+  constructor(frequencies: readonly number[], started: number, durations: readonly number[] = frequencies.map(()=>1), toleranceCents: number = tolerance) { this.frequencies = frequencies; this.started = started; this.targetStart = started; this.durations = durations; this.toleranceCents=toleranceCents }
   get done() { return this.index >= this.frequencies.length }
   sample(frequency: number | null, now: number) {
     if (this.done || (this.lastSample !== null && now <= this.lastSample)) return
@@ -78,11 +87,11 @@ export class PracticeSession {
       this.voiced++
       if (Math.abs(cents) < 50) this.correct++
     }
-    if (gap || cents === null || Math.abs(cents) > tolerance) {
+    if (gap || cents === null || Math.abs(cents) > this.toleranceCents) {
       this.samples = []
       this.progress = 0
     }
-    if (cents === null || Math.abs(cents) > tolerance) return
+    if (cents === null || Math.abs(cents) > this.toleranceCents) return
     if (!this.samples.length) this.holdStart = now
     this.samples.push(cents)
     this.progress = Math.min(1, (now - this.holdStart) / (holdMs * this.durations[this.index]))
