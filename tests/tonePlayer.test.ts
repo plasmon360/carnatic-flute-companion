@@ -134,3 +134,38 @@ test('duplicate pitch controls have independent identity and only the clicked co
   fake.oscillators[2].onended()
   assert.equal(controls.playing.value, null)
 })
+
+test('exercise playback advances in order, including repeated pitches, and finishes', async () => {
+  const fake = makeContext()
+  const controls = createToneControls(new TonePlayer(() => fake.context as unknown as AudioContext), ref<ToneSound>('pure'), ref(60))
+  const button = Symbol()
+  const pitches = [698.46,783.99,880,698.46].map(frequency => ({ name: String(frequency), frequency }))
+  controls.playSequence(pitches, button)
+  for (let i=0;i<pitches.length;i++) {
+    assert.equal(controls.sequenceIndex.value,i)
+    assert.equal(controls.playing.value,button)
+    assert.equal(fake.oscillators[i].frequency.value,pitches[i].frequency)
+    assert.equal(fake.oscillators.length,i+1)
+    fake.context.currentTime += 1.01
+    fake.oscillators[i].onended()
+  }
+  assert.equal(controls.playing.value,null)
+  assert.equal(controls.sequenceIndex.value,null)
+})
+test('stopping a sequence or selecting a single note prevents stale advancement', async () => {
+  const fake = makeContext()
+  const controls = createToneControls(new TonePlayer(() => fake.context as unknown as AudioContext), ref<ToneSound>('pure'), ref(60))
+  const button = Symbol(), single = Symbol()
+  const pitch = { name: 'Sa', frequency: 698.46 }
+  controls.playSequence([pitch,pitch],button)
+  controls.playSequence([pitch,pitch],button)
+  fake.oscillators[0].onended()
+  assert.equal(fake.oscillators.length,1)
+  assert.equal(controls.sequenceIndex.value,null)
+  controls.playSequence([pitch,pitch],button)
+  await controls.toggle(pitch,single)
+  fake.oscillators[1].onended()
+  assert.equal(fake.oscillators.length,3)
+  assert.equal(controls.playing.value,single)
+  assert.equal(controls.sequenceIndex.value,null)
+})

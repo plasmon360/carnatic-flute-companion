@@ -7,6 +7,8 @@ export interface ToneControls {
   playing: Ref<symbol | null>
   toggle: (pitch: Pitch, button: symbol) => void
   stop: () => void
+  sequenceIndex: Ref<number | null>
+  playSequence: (pitches: readonly Pitch[], button: symbol) => void
 }
 
 export const toneKey: InjectionKey<ToneControls> = Symbol('tone-player')
@@ -53,7 +55,7 @@ export class TonePlayer {
     this.quietAt = Math.max(this.quietAt, stopAt)
   }
 
-  async play(frequency: number, sound: ToneSound, volume: number, onEnded: () => void) {
+  async play(frequency: number, sound: ToneSound, volume: number, onEnded: () => void, duration = 1.55) {
     if (!Number.isFinite(frequency) || frequency <= 0 || frequency > 8000) {
       throw new RangeError('Invalid pitch frequency')
     }
@@ -78,7 +80,6 @@ export class TonePlayer {
     gain.connect(context.destination)
     const now = Math.max(context.currentTime, this.quietAt)
     const peak = 0.18 * Math.min(1, Math.max(0, volume))
-    const duration = 1.55
     gain.gain.setValueAtTime(0, now)
     gain.gain.linearRampToValueAtTime(peak, now + 0.05)
     gain.gain.setValueAtTime(peak, now + duration - 0.16)
@@ -101,6 +102,7 @@ export class TonePlayer {
 export function createToneControls(player: TonePlayer, sound: Ref<ToneSound>, volume: Ref<number>) {
   const playing = ref<symbol | null>(null)
   const playingName = ref('')
+  const sequenceIndex = ref<number | null>(null)
   const audioError = ref('')
   let request = 0
 
@@ -108,12 +110,14 @@ export function createToneControls(player: TonePlayer, sound: Ref<ToneSound>, vo
     request++
     player.stop()
     playing.value = null
+    sequenceIndex.value = null
     playingName.value = ''
   }
   async function toggle(pitch: Pitch, button: symbol) {
     if (playing.value === button) { stop(); return }
     const id = ++request
     playing.value = button
+    sequenceIndex.value = null
     playingName.value = pitch.name
     audioError.value = ''
     try {
@@ -130,5 +134,37 @@ export function createToneControls(player: TonePlayer, sound: Ref<ToneSound>, vo
       }
     }
   }
-  return { playing, playingName, audioError, stop, toggle }
+  // Advance only when the current oscillator finishes. The request token
+  // prevents stale callbacks from restarting playback after cancellation.
+  function playSequence(pitches: readonly Pitch[], button: symbol) {
+    if (playing.value === button) { stop(); return }
+    if (!pitches.length) return
+    const id = ++request
+    const notes = [...pitches]
+    playing.value = button
+    audioError.value = ''
+    async function playNext(index: number) {
+      if (id !== request) return
+      if (index >= notes.length) {
+        playing.value = null
+        sequenceIndex.value = null
+        playingName.value = ''
+        return
+      }
+      const pitch = notes[index]
+      sequenceIndex.value = index
+      playingName.value = pitch.name
+      try {
+        await player.play(pitch.frequency, sound.value, volume.value / 100,
+          () => { void playNext(index + 1) }, 1)
+      } catch {
+        if (id === request) {
+          stop()
+          audioError.value = 'Cannot play audio. Check your browser audio settings and try again.'
+        }
+      }
+    }
+    void playNext(0)
+  }
+  return { playing, playingName, audioError, sequenceIndex, stop, toggle, playSequence }
 }

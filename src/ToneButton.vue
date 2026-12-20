@@ -2,7 +2,7 @@
 import { computed, inject, onBeforeUnmount, watch } from 'vue'
 import { toneKey, type Pitch } from './tonePlayer'
 
-const props = defineProps<{ pitch: Pitch; compact?: boolean; disabled?: boolean }>()
+const props = defineProps<{ pitch: Pitch; compact?: boolean; disabled?: boolean; listenLabel?: string }>()
 const player = inject(toneKey)
 if (!player) throw new Error('ToneButton requires a tone player')
 const button = Symbol('tone-button')
@@ -17,7 +17,7 @@ const label = computed(() => (playing.value ? 'Stop ' : 'Listen to ') + props.pi
   <button type="button" class="tone-button" :class="{ compact, active: playing }"
     :aria-label="label" :title="label" :aria-pressed="playing" :disabled="disabled" @click="player.toggle(pitch, button)">
     <span aria-hidden="true">{{ playing ? '■' : '▶' }}</span>
-    <span v-if="!compact">{{ playing ? 'Stop' : 'Listen' }}</span>
+    <span v-if="!compact">{{ playing ? 'Stop' : listenLabel ?? 'Listen' }}</span>
   </button>
 </template>
 
