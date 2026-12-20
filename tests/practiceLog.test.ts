@@ -61,3 +61,36 @@ test('Steady Sa completes three separate holds and its result survives reload an
   assert.equal(progress.best,100)
   assert.equal(progress.swaras[0].count,3)
 })
+
+test('incomplete checkpoints retain accepted note metrics without inflating completed scores', async ()=>{
+  const {attemptNotes,summarizeAttempt}=await import('../src/guidedPractice.ts')
+  const storage=memoryStorage()
+  const note=targets('shankarabharanam','sa')[0]
+  const session=new PracticeSession([note.frequency,note.frequency,note.frequency],0)
+  for(let t=0;t<=1000;t+=100) session.sample(note.frequency,t)
+  assert.equal(session.index,1)
+  const partial:PracticeAttempt={...attempt,exercise:'sa',totalNotes:3,completedNotes:1,notes:[...session.results],durationMs:1000}
+  savePracticeEntry(storage,partial)
+  const saved=readPracticeLog(storage)[0]
+  assert.ok(isAttempt(saved));assert.equal(attemptNotes(saved).length,1)
+  assert.deepEqual(summarizeAttempt(saved),{accuracy:100,intonation:100,stability:100})
+  assert.equal(readHistory(storage).length,0)
+  assert.equal(summarizeAttempt({...partial,notes:undefined}),null)
+  assert.equal(summarizeAttempt({...partial,notes:[]}),null)
+})
+test('delete removes only the chosen log and preserves other saved sessions',async()=>{
+  const {deletePracticeEntry}=await import('../src/guidedPractice.ts')
+  const storage=memoryStorage()
+  const other={...attempt,id:'other'}
+  savePracticeEntry(storage,attempt);savePracticeEntry(storage,other)
+  assert.deepEqual(deletePracticeEntry(storage,attempt),[other])
+  assert.deepEqual(readPracticeLog(storage),[other])
+  const sa=targets('shankarabharanam','sa')[0].frequency
+  const s=new PracticeSession([sa],0)
+  for(let t=0;t<=1000;t+=100)s.sample(sa,t)
+  const legacy=s.result('shankarabharanam','sa',1000)
+  savePracticeEntry(storage,legacy)
+  assert.deepEqual(deletePracticeEntry(storage,legacy),[other])
+  assert.deepEqual(readPracticeLog(storage),[other])
+  assert.throws(()=>deletePracticeEntry({getItem:storage.getItem,setItem:()=>{throw Error('blocked')}},other))
+})

@@ -103,7 +103,7 @@ export class PracticeSession {
 export const historyKey = 'carnatic-flute-practice-v1'
 export type PracticeAttempt = {
   id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
-  completedNotes: number; totalNotes: number; durationMs: number
+  completedNotes: number; totalNotes: number; durationMs: number; notes?: NoteResult[]
 }
 export type PracticeLogEntry = PracticeResult | PracticeAttempt
 export function isAttempt(entry: PracticeLogEntry): entry is PracticeAttempt {
@@ -129,5 +129,27 @@ export function upsertPracticeEntry(log: PracticeLogEntry[], entry: PracticeLogE
 export function savePracticeEntry(storage: Pick<Storage,'getItem'|'setItem'>, entry: PracticeLogEntry): PracticeLogEntry[] {
   const log = upsertPracticeEntry(parseLog(storage.getItem(historyKey)),entry)
   storage.setItem(historyKey, JSON.stringify(log))
+  return log
+}
+
+// Earlier incomplete logs have no note measurements. Do not invent feedback for them.
+export function attemptNotes(attempt: PracticeAttempt): NoteResult[] {
+  const notes = attempt.notes
+  if (!Array.isArray(notes) || notes.length !== attempt.completedNotes || !notes.every(n => n &&
+    [n.accuracy,n.intonation,n.stability].every(x=>Number.isFinite(x)&&x>=0&&x<=100) &&
+    [n.meanError,n.holdMs,n.acquisitionMs].every(Number.isFinite) && n.holdMs >= 0 && n.acquisitionMs >= 0)) return []
+  return notes
+}
+export function summarizeAttempt(attempt: PracticeAttempt) {
+  const notes = attemptNotes(attempt)
+  if (!notes.length) return null
+  return {accuracy:clamp(mean(notes.map(n=>n.accuracy))),intonation:clamp(mean(notes.map(n=>n.intonation))),stability:clamp(mean(notes.map(n=>n.stability)))}
+}
+export function deletePracticeEntry(storage: Pick<Storage,'getItem'|'setItem'>, entry: PracticeLogEntry): PracticeLogEntry[] {
+  const log = parseLog(storage.getItem(historyKey))
+  const index = log.findIndex(item => entry.id ? item.id===entry.id : !item.id && JSON.stringify(item)===JSON.stringify(entry))
+  if (index<0) return log
+  log.splice(index,1)
+  storage.setItem(historyKey,JSON.stringify(log))
   return log
 }

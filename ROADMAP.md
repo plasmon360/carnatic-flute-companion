@@ -45,3 +45,5 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [x] Summarize per-swara accuracy, intonation, stability, pitch bias and time to hold.
 - [x] Recommend exercises from repeated observations (minimum two sessions).
 - [ ] Rhythm scoring, breath/tone analysis and formal lesson readiness.
+
+- [x] Explicit Steady Sa repetition counter, incomplete-attempt note feedback and individual log deletion.
