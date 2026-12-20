@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ragas } from './fingeringChart'
-import { exercises, readHistory, type ExerciseId, type PracticeRaga } from './guidedPractice'
+import { basicExercises, exercises, isSarali, readHistory, type ExerciseId, type PracticeRaga } from './guidedPractice'
+import { saraliExercises } from './sarali'
 import { summarizeProgress } from './progress'
 
 const history = readHistory({getItem:key=>localStorage.getItem(key)})
 const raga = ref<PracticeRaga>(history[0]?.raga ?? 'shankarabharanam')
 const exercise = ref<ExerciseId|'all'>('all')
+const practiceHref = computed(() => exercise.value !== 'all' && isSarali(exercise.value) ? '#sarali-varisai' : '#guided-practice')
 const stats = computed(()=>summarizeProgress(history,raga.value,exercise.value))
 const pct = (n:number|null)=>n===null?'—':n+'%'
 const time = (ms:number) => ms < 60000 ? Math.round(ms/1000)+' s' : (ms/60000).toFixed(1)+' min'
@@ -26,8 +28,8 @@ const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
   <section class="progress-page">
     <div class="filters">
       <label>Raga<select v-model="raga"><option v-for="item in ragas.filter(r=>r.id!=='all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><option v-for="item in exercises" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <a class="practice-link" href="#guided-practice">Start practice →</a>
+      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
+      <a class="practice-link" :href="practiceHref">Start practice →</a>
     </div>
     <div class="summary-grid">
       <div><small>Completed sessions</small><strong>{{ stats.sessions.length }}</strong></div>
@@ -37,8 +39,8 @@ const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
     </div>
     <div v-if="!stats.sessions.length" class="section-card empty">
       <h2>No completed sessions for this selection yet</h2>
-      <p>Complete an exercise in Guided practice. Your real scores will appear here automatically.</p>
-      <a href="#guided-practice">Go to Guided practice →</a>
+      <p>Complete an exercise on the practice page. Your real scores will appear here automatically.</p>
+      <a :href="practiceHref">Go to practice →</a>
     </div>
     <template v-else>
       <div class="section-card recommendation">
@@ -48,7 +50,7 @@ const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
           <p>Try <strong>{{ stats.recommended.name }}</strong> in the selected raga. <span v-if="stats.weakest.meanError !== null && Math.abs(stats.weakest.meanError) >= 5">Your successful holds tend to be {{ stats.weakest.meanError < 0 ? 'flat' : 'sharp' }} by {{ Math.abs(stats.weakest.meanError) }} cents.</span></p>
         </template>
         <p v-else>Repeat the same exercise at least twice so we can identify a swara that needs extra practice.</p>
-        <a href="#guided-practice">Go to Guided practice →</a>
+        <a :href="practiceHref">Go to practice →</a>
       </div>
       <div class="section-card">
         <div class="heading"><h2>Performance over time</h2><span>Last {{ stats.recent.length }} completed sessions</span></div>

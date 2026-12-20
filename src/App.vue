@@ -36,6 +36,7 @@ const lessons = [
   { id: 'fingering-chart', title: 'Fingering chart', description: '12 pitches and raga fingerings.', intro: 'Explore the finger positions and listen to each reference note on your F5 flute.' },
   { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
   { id: 'guided-practice', title: 'Guided practice', description: 'Play exercises and track progress.', intro: 'Play each swara at your own pace. Hold it steadily to move to the next note.' },
+  { id: 'sarali-varisai', title: 'Sarali Varisai', description: '14 traditional exercises and tala.', intro: 'Learn one traditional exercise at a time.' },
   { id: 'progress', title: 'Practice progress', description: 'Track improvement and swara performance.', intro: 'Review your completed practice sessions and find weak spots.' },
 ] as const
 type LessonId = typeof lessons[number]['id']
@@ -88,7 +89,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span>Carnatic Flute <strong>Companion</strong></span>
     </a>
-    <span class="instrument">Carnatic venu · {{ ['fingering-chart','guided-practice','progress'].includes(activeLesson) ? exampleSa.name : tonicLabel }} Sa</span>
+    <span class="instrument">Carnatic venu · {{ ['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson) ? exampleSa.name : tonicLabel }} Sa</span>
   </header>
   <div class="layout">
     <aside class="sidebar">
@@ -101,11 +102,11 @@ watch([tonic, octave, activeLesson], stopTone)
       </nav>
       <div class="next-lesson"><span class="nav-label">Next module</span><p>Ragas and scale comparison</p><small>Coming later</small></div>
     </aside>
-    <main id="main" tabindex="-1" :class="{ 'chart-page': ['fingering-chart','guided-practice','progress'].includes(activeLesson) }">
+    <main id="main" tabindex="-1" :class="{ 'chart-page': ['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson) }">
       <section class="intro">
-        <p v-if="!['fingering-chart','guided-practice','progress'].includes(activeLesson)" class="eyebrow">Swara fundamentals · {{ lessonIndex + 1 }} of {{ lessons.length }}</p>
+        <p v-if="!['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson)" class="eyebrow">Swara fundamentals · {{ lessonIndex + 1 }} of {{ lessons.length }}</p>
         <h1 id="lesson-title" tabindex="-1">{{ currentLesson.title }}</h1>
-        <p v-if="!['fingering-chart','guided-practice','progress'].includes(activeLesson)" class="lead">{{ currentLesson.intro }}</p>
+        <p v-if="!['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson)" class="lead">{{ currentLesson.intro }}</p>
       </section>
       <div v-if="activeLesson !== 'pitch-detector' && activeLesson !== 'progress'" class="audio-controls" aria-label="Reference sound settings">
         <div class="audio-settings">
@@ -113,7 +114,7 @@ watch([tonic, octave, activeLesson], stopTone)
           <label class="volume-setting">Volume <input v-model.number="volume" type="range" min="0" max="100" step="5" :aria-valuetext="volume + '%'" aria-label="Reference volume"></label>
         </div>
         <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
-        <p v-else-if="!['fingering-chart','guided-practice','progress'].includes(activeLesson)" class="audio-hint">Use the play buttons beside notes to hear them.</p>
+        <p v-else-if="!['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson)" class="audio-hint">Use the play buttons beside notes to hear them.</p>
       </div>
       <p v-if="audioError && activeLesson !== 'pitch-detector' && activeLesson !== 'progress'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
@@ -226,6 +227,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <FingeringChart v-if="activeLesson === 'fingering-chart'" @change="stopTone" />
       <PracticeProgress v-if="activeLesson === 'progress'" />
       <GuidedPractice v-if="activeLesson === 'guided-practice'" @change="stopTone" />
+      <GuidedPractice v-if="activeLesson === 'sarali-varisai'" course="sarali" @change="stopTone" />
       <PitchDetector v-if="activeLesson === 'pitch-detector'" v-model:tonic="tonic" v-model:octave="octave" @start="stopTone" />
       <nav class="lesson-pagination" aria-label="Continue learning">
         <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>

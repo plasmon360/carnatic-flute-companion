@@ -169,3 +169,16 @@ test('stopping a sequence or selecting a single note prevents stale advancement'
   assert.equal(controls.playing.value,single)
   assert.equal(controls.sequenceIndex.value,null)
 })
+
+test('sequence playback honors held-note durations and selected speed',()=>{
+  const fake=makeContext()
+  const controls=createToneControls(new TonePlayer(()=>fake.context as unknown as AudioContext),ref<ToneSound>('pure'),ref(60))
+  const pitch={name:'Sa',frequency:698.46}
+  controls.playSequence([pitch,pitch],Symbol(),[2,.25])
+  const first=fake.oscillators[0]
+  assert.ok(Math.abs(first.stops[0]-first.starts[0]-2.01)<.0001)
+  fake.context.currentTime=first.stops[0]
+  first.onended()
+  const second=fake.oscillators[1]
+  assert.ok(Math.abs(second.stops[0]-second.starts[0]-.26)<.0001)
+})

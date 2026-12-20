@@ -2,10 +2,11 @@ import { myFlute } from './fluteAcoustics.ts'
 import { noteAt, swaras } from './swaras.ts'
 
 export type HoleState = 'open' | 'closed' | 'partial'
-export type RagaId = 'all' | 'shankarabharanam' | 'mayamalavagowla'
+export type RagaId = 'all' | 'shankarabharanam' | 'mayamalavagowla' | 'harikambhoji'
 export const ragas: readonly { id: RagaId; name: string; symbols: readonly string[] }[] = [
   { id: 'all', name: 'All 12 pitches', symbols: [] },
   { id: 'shankarabharanam', name: 'Shankarabharanam', symbols: ['S', 'R₂', 'G₃', 'M₁', 'P', 'D₂', 'N₃'] },
+  { id: 'harikambhoji', name: 'Harikambhoji', symbols: ['S', 'R₂', 'G₃', 'M₁', 'P', 'D₂', 'N₂'] },
   { id: 'mayamalavagowla', name: 'Mayamalavagowla', symbols: ['S', 'R₁', 'G₃', 'M₁', 'P', 'D₁', 'N₃'] },
 ]
 

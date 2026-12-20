@@ -1,19 +1,26 @@
-import { fingeringCards, type RagaId } from './fingeringChart.ts'
+import { fingeringCards, ragas, type RagaId } from './fingeringChart.ts'
+import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
 export type PracticeRaga = Exclude<RagaId, 'all'>
-export const exercises = [
+export const basicExercises = [
   { id: 'sa', name: 'Steady Sa', degrees: [0,0,0] },
   { id: 'two', name: 'Sa and Ri', degrees: [0,1,0,1] },
   { id: 'three', name: 'Three-note pattern', degrees: [0,1,2,0,1,2] },
   { id: 'return', name: 'Up and back', degrees: [0,1,2,1,0] },
   { id: 'five', name: 'Five-note ascent', degrees: [0,1,2,3,4] },
+  { id: 'upper', name: 'Pa to upper Sa', degrees: [4,5,6,7,6,5,4] },
+  { id: 'scale', name: 'Full scale up and down', degrees: [0,1,2,3,4,5,6,7,6,5,4,3,2,1,0] },
 ] as const
-export type ExerciseId = typeof exercises[number]['id']
+export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId
+export const exercises = [...basicExercises, ...saraliExercises]
+export function isSarali(id: ExerciseId): id is SaraliId { return id.startsWith('sarali-') }
 export const holdMs = 1000
 export const tolerance = 25
 export function targets(raga: PracticeRaga, exercise: ExerciseId) {
-  const cards = fingeringCards(raga)
-  return exercises.find(e => e.id === exercise)!.degrees.map(d => cards[d])
+  const cards = fingeringCards(raga,true)
+  const lesson = saraliExercises.find(e=>e.id===exercise)
+  const notes = lesson ? parseSarali(lesson.lines) : basicExercises.find(e=>e.id===exercise)!.degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
+  return notes.map(n=>({...cards[n.degree],...n}))
 }
 export type NoteResult = { accuracy: number; intonation: number; stability: number; meanError: number; holdMs: number; acquisitionMs: number }
 export type PracticeResult = { date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
@@ -35,7 +42,8 @@ export class PracticeSession {
   private targetStart: number
   readonly frequencies: readonly number[]
   readonly started: number
-  constructor(frequencies: readonly number[], started: number) { this.frequencies = frequencies; this.started = started; this.targetStart = started }
+  readonly durations: readonly number[]
+  constructor(frequencies: readonly number[], started: number, durations: readonly number[] = frequencies.map(()=>1)) { this.frequencies = frequencies; this.started = started; this.targetStart = started; this.durations = durations }
   get done() { return this.index >= this.frequencies.length }
   sample(frequency: number | null, now: number) {
     if (this.done || (this.lastSample !== null && now <= this.lastSample)) return
@@ -63,7 +71,7 @@ export class PracticeSession {
     if (cents === null || Math.abs(cents) > tolerance) return
     if (!this.samples.length) this.holdStart = now
     this.samples.push(cents)
-    this.progress = Math.min(1, (now - this.holdStart) / holdMs)
+    this.progress = Math.min(1, (now - this.holdStart) / (holdMs * this.durations[this.index]))
     if (this.progress < 1) return
     const avg = mean(this.samples)
     const deviation = Math.sqrt(mean(this.samples.map(c => (c-avg)**2)))
@@ -96,6 +104,6 @@ export const historyKey = 'carnatic-flute-practice-v1'
 export function readHistory(storage: Pick<Storage, 'getItem'>): PracticeResult[] {
   try {
     const value = JSON.parse(storage.getItem(historyKey) ?? '[]')
-    return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.score) && Number.isFinite(x.durationMs) && Array.isArray(x.notes) && exercises.some(e => e.id === x.exercise) && ['shankarabharanam','mayamalavagowla'].includes(x.raga)) : []
+    return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.score) && Number.isFinite(x.durationMs) && Array.isArray(x.notes) && exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id === x.raga)) : []
   } catch { return [] }
 }

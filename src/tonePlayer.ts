@@ -8,7 +8,7 @@ export interface ToneControls {
   toggle: (pitch: Pitch, button: symbol) => void
   stop: () => void
   sequenceIndex: Ref<number | null>
-  playSequence: (pitches: readonly Pitch[], button: symbol) => void
+  playSequence: (pitches: readonly Pitch[], button: symbol, durations?: readonly number[]) => void
 }
 
 export const toneKey: InjectionKey<ToneControls> = Symbol('tone-player')
@@ -81,8 +81,8 @@ export class TonePlayer {
     const now = Math.max(context.currentTime, this.quietAt)
     const peak = 0.18 * Math.min(1, Math.max(0, volume))
     gain.gain.setValueAtTime(0, now)
-    gain.gain.linearRampToValueAtTime(peak, now + 0.05)
-    gain.gain.setValueAtTime(peak, now + duration - 0.16)
+    gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.05,duration*0.18))
+    gain.gain.setValueAtTime(peak, now + duration - Math.min(0.16,duration*0.25))
     gain.gain.linearRampToValueAtTime(0, now + duration)
     this.voice = { oscillator, gain, startAt: now, endAt: now + duration }
     oscillator.onended = () => {
@@ -136,11 +136,12 @@ export function createToneControls(player: TonePlayer, sound: Ref<ToneSound>, vo
   }
   // Advance only when the current oscillator finishes. The request token
   // prevents stale callbacks from restarting playback after cancellation.
-  function playSequence(pitches: readonly Pitch[], button: symbol) {
+  function playSequence(pitches: readonly Pitch[], button: symbol, durations?: readonly number[]) {
     if (playing.value === button) { stop(); return }
     if (!pitches.length) return
     const id = ++request
     const notes = [...pitches]
+    const lengths = durations ? [...durations] : notes.map(()=>1)
     playing.value = button
     audioError.value = ''
     async function playNext(index: number) {
@@ -156,7 +157,7 @@ export function createToneControls(player: TonePlayer, sound: Ref<ToneSound>, vo
       playingName.value = pitch.name
       try {
         await player.play(pitch.frequency, sound.value, volume.value / 100,
-          () => { void playNext(index + 1) }, 1)
+          () => { void playNext(index + 1) }, lengths[index])
       } catch {
         if (id === request) {
           stop()
