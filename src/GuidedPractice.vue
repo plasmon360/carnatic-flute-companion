@@ -117,7 +117,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p class="fine">Time to hold measures the wait until the successful steady note begins, not the exact silence between notes. Timing is not scored.</p>
     </div>
     <div class="exercise-panel">
-      <div class="section-top"><h2>Practice history</h2><span>{{ history.length }} sessions</span></div>
+      <div class="section-top"><h2>Practice history</h2><a href="#progress">View progress →</a><span>{{ history.length }} sessions</span></div>
       <p v-if="saveError" class="error" role="alert">Browser storage is unavailable. This session is visible but may not survive refresh.</p>
       <p v-if="!history.length" class="fine">Complete your first exercise to start tracking progress.</p>
       <template v-else>

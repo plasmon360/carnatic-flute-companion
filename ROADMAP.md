@@ -35,3 +35,11 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [x] Local browser history for the latest 100 completed sessions.
 - [x] Record successful hold duration and time until steady pitch without scoring timing.
 - [ ] Metronome, rhythm accuracy and traditional Sarali Varisai.
+
+## Progress dashboard
+
+- [x] Filter completed practice by raga and exercise.
+- [x] Show score trends, practice duration and note coverage.
+- [x] Summarize per-swara accuracy, intonation, stability, pitch bias and time to hold.
+- [x] Recommend exercises from repeated observations (minimum two sessions).
+- [ ] Rhythm scoring, breath/tone analysis and formal lesson readiness.
