@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import AttemptFeedback from './AttemptFeedback.vue'
 import { ragas } from './fingeringChart'
-import { basicExercises, exercises, isSarali, readPracticeLog, isAttempt, targets, deletePracticeEntry, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
+import { basicExercises, exercises, readPracticeLog, isAttempt, targets, deletePracticeEntry, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
 import { saraliExercises } from './sarali'
 import { summarizeProgress } from './progress'
 
@@ -14,7 +14,6 @@ const selectedResult = ref<PracticeResult|null>(null)
 const resultNotes = computed(()=>selectedResult.value ? targets(selectedResult.value.raga,selectedResult.value.exercise) : [])
 const ragaName = (id:PracticeRaga)=>ragas.find(r=>r.id===id)?.name
 function viewResult(item: PracticeResult) { selectedResult.value=item; raga.value=item.raga; exercise.value=item.exercise; window.scrollTo({top:0,behavior:'smooth'}) }
-const practiceHref = computed(() => exercise.value !== 'all' && isSarali(exercise.value) ? '#sarali-varisai' : '#guided-practice')
 const attempts = computed(() => log.value.filter(isAttempt).filter(a=>a.raga===raga.value && (exercise.value==='all'||a.exercise===exercise.value)))
 const stats = computed(()=>summarizeProgress(history.value,raga.value,exercise.value))
 const pct = (n:number|null)=>n===null?'—':n+'%'
@@ -54,7 +53,6 @@ function removeEntry(entry:PracticeLogEntry) {
     <div class="filters">
       <label>Raga<select v-model="raga"><option v-for="item in ragas.filter(r=>r.id!=='all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
-      <a class="practice-link" :href="practiceHref">Start practice →</a>
     </div>
     <div class="summary-grid">
       <div><small>All attempts (selected)</small><strong>{{ stats.sessions.length + attempts.length }}</strong></div>
@@ -71,7 +69,6 @@ function removeEntry(entry:PracticeLogEntry) {
     <div v-if="!stats.sessions.length" class="section-card empty">
       <h2>No completed sessions for this selection yet</h2>
       <p>Complete an exercise on the practice page. Your real scores will appear here automatically.</p>
-      <a :href="practiceHref">Go to practice →</a>
     </div>
     <template v-else>
       <div class="section-card recommendation">
@@ -81,7 +78,6 @@ function removeEntry(entry:PracticeLogEntry) {
           <p>Try <strong>{{ stats.recommended.name }}</strong> in the selected raga. <span v-if="stats.weakest.meanError !== null && Math.abs(stats.weakest.meanError) >= 5">Your successful holds tend to be {{ stats.weakest.meanError < 0 ? 'flat' : 'sharp' }} by {{ Math.abs(stats.weakest.meanError) }} cents.</span></p>
         </template>
         <p v-else>Repeat the same exercise at least twice so we can identify a swara that needs extra practice.</p>
-        <a :href="practiceHref">Go to practice →</a>
       </div>
       <div class="section-card">
         <div class="heading"><h2>Performance over time</h2><span>Last {{ stats.recent.length }} completed sessions</span></div>
