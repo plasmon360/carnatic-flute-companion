@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AttemptFeedback from './AttemptFeedback.vue'
 import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, targets, PracticeSession, tolerance, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, targets, entryTargets, practiceSettings, PracticeSession, tolerance, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
@@ -18,13 +18,21 @@ const raga = ref<PracticeRaga>(lastPractice?.raga ?? (sarali ? 'harikambhoji' : 
 const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
 function moveLesson(delta: number) { const next = choices[lessonIndex.value + delta]; if (next) exercise.value = next.id }
-const sequence = computed(() => targets(raga.value, exercise.value))
+const initialSettings=practiceSettings(exercise.value,lastPractice?.settings)
+const repetitions=ref(initialSettings.repetitions)
+const holdSeconds=ref(initialSettings.holdSeconds)
+const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value))
+const notesPerRep=computed(()=>targets(raga.value,exercise.value,1).length)
 const steadySa = computed(() => exercise.value==='sa')
 const tone = inject(toneKey)!
 const previewButton = Symbol('exercise-preview')
 const previewing = computed(() => tone.playing.value === previewButton)
 const previewIndex = computed(() => previewing.value ? tone.sequenceIndex.value : null)
 const index = ref(0)
+const completedReps=computed(()=>Math.floor(index.value/notesPerRep.value))
+const currentRep=computed(()=>Math.min(repetitions.value,Math.floor((previewIndex.value??index.value)/notesPerRep.value)+1))
+const visibleStart=computed(()=>steadySa.value?0:(currentRep.value-1)*notesPerRep.value)
+const visibleSequence=computed(()=>steadySa.value?sequence.value:sequence.value.slice(visibleStart.value,visibleStart.value+notesPerRep.value))
 const progress = ref(0)
 const release = ref(false)
 const latest = ref<number | null>(null)
@@ -59,8 +67,8 @@ function onSample(frequency: number | null, now: number) {
   if (state.value !== 'listening') return
   latest.value = frequency
   if (!session) {
-    session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units))
-    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0}
+    session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units*holdSeconds.value))
+    attempt = {id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value}}
     checkpoint(now)
   }
   const previousIndex = session.index
@@ -69,7 +77,7 @@ function onSample(frequency: number | null, now: number) {
   progress.value = session.progress
   release.value = session.needsRelease
   if (session.done) {
-    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id}
+    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings}
     savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
     attempt = null
     stop()
@@ -122,17 +130,30 @@ const beat = computed(() => {
 function toggleGuide() { guideStart.value = guideStart.value === null ? performance.now() : null }
 function playDemo() {
   guideStart.value = null
-  tone.playSequence(sequence.value,previewButton,sarali ? sequence.value.map(n=>n.units*60/(bpm.value*speed.value)) : undefined)
+  tone.playSequence(sequence.value,previewButton,sarali ? sequence.value.map(n=>n.units*60/(bpm.value*speed.value)) : sequence.value.map(n=>n.units*holdSeconds.value))
 }
 onBeforeUnmount(() => { finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
-watch([raga,exercise], () => { reset(); guideStart.value = null; emit('change') })
+watch([raga,exercise], () => {
+  reset(); guideStart.value = null; emit('change')
+  const last=log.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
+  const settings=practiceSettings(exercise.value,last?.settings)
+  repetitions.value=settings.repetitions;holdSeconds.value=settings.holdSeconds
+})
+watch([repetitions,holdSeconds],()=>{ reset(); tone.stop() })
 watch([bpm,speed], () => { guideStart.value = null; if (previewing.value) tone.stop() })
 const completedLessons = computed(() => new Set(history.value.filter(h => h.raga === raga.value && choices.some(c => c.id === h.exercise)).map(h=>h.exercise)).size)
 const lessonAttempts = computed(() => attempts.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const lessonHistory = computed(() => history.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const ragaName = (id: PracticeRaga) => ragas.find(r => r.id === id)?.name
 const exerciseName = (id: ExerciseId) => exercises.find(e => e.id === id)?.name
-function showResult(item: PracticeResult) { tone.stop(); result.value=item; index.value=sequence.value.length; savedNotice.value='Viewing a previously saved result.'; }
+const resultSequence=computed(()=>result.value?entryTargets(result.value):[])
+async function showResult(item: PracticeResult) {
+  tone.stop()
+  const settings=practiceSettings(item.exercise,item.settings)
+  repetitions.value=settings.repetitions; holdSeconds.value=settings.holdSeconds
+  await nextTick()
+  result.value=item; index.value=sequence.value.length; savedNotice.value='Viewing a previously saved result.'
+}
 const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 </script>
 <template>
@@ -153,15 +174,20 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p class="fine"><a href="https://breathemusicacademy.com/wp-content/uploads/2025/03/Level1to4-VarisaisAlankarams.pdf#page=6" target="_blank" rel="noopener">Traditional exercise reference</a> · Teaching traditions may vary.</p>
     </div>
     <div class="exercise-panel">
-      <div class="section-top"><h2>Play the sequence</h2><div class="sequence-actions"><span aria-live="polite">{{ previewing ? 'Listening · ' + ((previewIndex ?? 0) + 1) : index }} of {{ sequence.length }} notes</span><button type="button" class="action secondary" :disabled="active" @click="playDemo">{{ previewing ? '■ Stop exercise' : '▶ Listen to exercise' }}</button></div></div>
-      <div v-if="steadySa" class="repetition-guide" :class="{ 'release-prompt':release && active }">
-        <div class="section-top"><strong>{{ index === sequence.length ? 'All 3 repetitions complete' : 'Repetition ' + ((previewIndex ?? index)+1) + ' of 3' }}</strong><span>{{ index }} / 3 completed</span></div>
-        <progress :value="index" max="3" aria-label="Repetitions completed"></progress>
-        <p>{{ release && active ? 'Stop blowing now. Take a brief breath, then play Sa again.' : 'Play Sa three separate times. Hold each for one steady second, then briefly stop blowing before the next repetition.' }}</p>
+      <div class="setup practice-options">
+        <label>{{ sarali ? 'Hold time per unit' : 'Hold each note' }}<select v-model.number="holdSeconds" :disabled="active || previewing"><option v-for="s in [1,2,3,4,5]" :key="s" :value="s">{{ s }} {{ s===1?'second':'seconds' }}</option></select></label>
+        <label>{{ steadySa ? 'Sa repetitions' : 'Repeat full sequence' }}<select v-model.number="repetitions" :disabled="active || previewing"><option v-for="n in (sarali?[1,2,3,4,5]:[1,2,3,4,5,6,7,8,9,10])" :key="n" :value="n">{{ n }} {{ n===1?'time':'times' }}</option></select></label>
+        <div class="setup-tonic"><small>Minimum playing time</small><strong>{{ sequence.reduce((sum,n)=>sum+n.units,0)*holdSeconds }} s</strong></div>
       </div>
-      <div class="sequence" :class="{ 'sarali-sequence': sarali, 'long-sequence': !sarali && sequence.length > 8 }" :style="{ '--count': sequence.length }">
-        <div v-for="(note,i) in sequence" :key="i" class="step" :style="sarali ? { gridColumn: 'span ' + note.units } : undefined" :class="{ current: !previewing && i === index, complete: !previewing && i < index, preview: previewIndex === i }" :aria-current="i === (previewIndex ?? index) ? 'step' : undefined">
-          <small v-if="steadySa">Rep {{ i+1 }}</small><strong>{{ note.symbols[0] }}</strong><span>{{ note.name }}<template v-if="note.units>1"> · ×{{ note.units }}</template></span><span v-if="i < index" class="check" aria-label="Completed">✓</span><ToneButton v-else-if="!sarali" :pitch="note" compact :disabled="active || previewing" />
+      <div class="section-top"><h2>Play the sequence</h2><div class="sequence-actions"><span aria-live="polite">{{ previewing ? 'Listening · ' + ((previewIndex ?? 0) + 1) : index }} of {{ sequence.length }} notes</span><button type="button" class="action secondary" :disabled="active" @click="playDemo">{{ previewing ? '■ Stop exercise' : '▶ Listen to exercise' }}</button></div></div>
+      <div class="repetition-guide" :class="{ 'release-prompt':release && active }">
+        <div class="section-top"><strong>{{ index === sequence.length && !previewing ? 'All '+repetitions+' repetitions complete' : 'Repetition '+currentRep+' of '+repetitions }}</strong><span>{{ completedReps }} / {{ repetitions }} completed</span></div>
+        <progress :value="completedReps" :max="repetitions" aria-label="Repetitions completed"></progress>
+        <p>{{ release && active ? 'Stop blowing briefly, then play the same note again.' : steadySa ? 'Play Sa '+repetitions+' separate times. Hold for '+holdSeconds+' s each, then stop blowing briefly between repetitions.' : 'Play the full sequence '+repetitions+' time(s). The next repetition begins automatically.' }}</p>
+      </div>
+      <div class="sequence" :class="{ 'sarali-sequence': sarali, 'long-sequence': !sarali && visibleSequence.length > 8 }" :style="{ '--count': visibleSequence.length }">
+        <div v-for="(note,i) in visibleSequence" :key="i" class="step" :style="sarali ? { gridColumn: 'span ' + note.units } : undefined" :class="{ current: !previewing && i + visibleStart === index, complete: !previewing && i + visibleStart < index, preview: previewIndex === i + visibleStart }" :aria-current="i + visibleStart === (previewIndex ?? index) ? 'step' : undefined">
+          <small v-if="steadySa">Rep {{ i+1 }}</small><strong>{{ note.symbols[0] }}</strong><span>{{ note.name }}<template v-if="note.units>1"> · ×{{ note.units }}</template></span><span v-if="i + visibleStart < index" class="check" aria-label="Completed">✓</span><ToneButton v-else-if="!sarali" :pitch="note" compact :disabled="active || previewing" />
         </div>
       </div>
       <div v-if="!result" class="live-grid">
@@ -179,7 +205,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
           <small>{{ active && latest !== null ? latest.toFixed(2) + ' Hz' : 'Waiting for sound' }} <span v-if="active && cents !== null"> · {{ cents > 0 ? '+' : '' }}{{ cents.toFixed(1) }} cents from target</span></small>
           <div class="meter"><span class="zero"></span><span v-if="active && cents !== null" class="needle" :style="{ left: (50 + Math.max(-50,Math.min(50,cents))) + '%' }"></span></div>
           <div class="meter-labels"><span>Flat</span><span>In tune</span><span>Sharp</span></div>
-          <div class="hold-label"><span>{{ release && active ? 'Stop blowing briefly' : 'Hold steady' }}{{ target.units>1 ? ' · '+target.units+' s' : '' }}</span><strong>{{ Math.floor(progress*100) }}%</strong></div>
+          <div class="hold-label"><span>{{ release && active ? 'Stop blowing briefly' : 'Hold steady' }}{{ release && active ? '' : ' · '+(target.units*holdSeconds)+' s' }}</span><strong>{{ (progress*target.units*holdSeconds).toFixed(1) }} / {{ target.units*holdSeconds }} s</strong></div>
           <progress :value="progress" max="1" aria-label="Steady note progress"></progress>
         </div>
       </div>
@@ -191,12 +217,12 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       </div>
       <p v-if="savedNotice" role="status" class="fine">{{ savedNotice }}</p>
       <p v-else-if="active && state === 'listening'" class="fine">{{ saveError ? 'Unable to save to browser storage.' : 'Practice is saved automatically, even if you stop early.' }}</p>
-      <p class="fine">Hold each note within ±{{ tolerance }} cents for one second per unit (×2 = two seconds). No time limit or rhythm penalty. Reference playback is disabled while listening.</p>
+      <p class="fine">Hold each note within ±{{ tolerance }} cents for {{ holdSeconds }} second(s) per unit (×2 = {{ 2*holdSeconds }} seconds). No time limit or rhythm penalty. Reference playback is disabled while listening.</p>
     </div>
     <div v-if="result" class="exercise-panel results">
       <div class="section-top"><h2>Session results</h2><strong class="score">{{ result.score }} / 100</strong></div>
       <div class="metrics"><div v-for="metric in (['accuracy','intonation','stability'] as const)" :key="metric"><small>{{ metric === 'accuracy' ? 'Note accuracy' : metric === 'intonation' ? 'Intonation' : 'Stability' }}</small><strong>{{ result[metric] }}%</strong><progress :value="result[metric]" max="100"></progress></div></div>
-      <div class="table-scroll"><table><thead><tr><th>Swara</th><th>Accuracy</th><th>Pitch error</th><th>Stability</th><th>Hold</th><th>Time to hold</th></tr></thead><tbody><tr v-for="(note,i) in result.notes" :key="i"><td>{{ sequence[i].symbols[0] }} · {{ sequence[i].name }}</td><td>{{ note.accuracy }}%</td><td>{{ note.meanError > 0 ? '+' : '' }}{{ note.meanError }} cents</td><td>{{ note.stability }}%</td><td>{{ seconds(note.holdMs) }}</td><td>{{ seconds(note.acquisitionMs) }}</td></tr></tbody></table></div>
+      <div class="table-scroll"><table><thead><tr><th>Swara</th><th>Accuracy</th><th>Pitch error</th><th>Stability</th><th>Hold</th><th>Time to hold</th></tr></thead><tbody><tr v-for="(note,i) in result.notes" :key="i"><td>{{ resultSequence[i]?.symbols[0] }} · {{ resultSequence[i]?.name }}</td><td>{{ note.accuracy }}%</td><td>{{ note.meanError > 0 ? '+' : '' }}{{ note.meanError }} cents</td><td>{{ note.stability }}%</td><td>{{ seconds(note.holdMs) }}</td><td>{{ seconds(note.acquisitionMs) }}</td></tr></tbody></table></div>
       <p class="fine">Time to hold measures the wait until the successful steady note begins, not the exact silence between notes. Timing is not scored.</p>
     </div>
     <div class="exercise-panel">
@@ -205,7 +231,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p v-if="!lessonHistory.length" class="fine">No completed sessions yet.</p>
       <template v-else>
         <div class="metrics"><div><small>Best score</small><strong>{{ Math.max(...lessonHistory.map(h => h.score)) }}%</strong></div><div><small>Practice time</small><strong>{{ Math.round((lessonHistory.reduce((sum,h) => sum+h.durationMs,0)+lessonAttempts.reduce((sum,h)=>sum+h.durationMs,0))/1000) }} s</strong></div><div><small>Latest score</small><strong>{{ lessonHistory[0].score }}%</strong></div></div>
-        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
+        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Settings</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ practiceSettings(item.exercise,item.settings).repetitions }}× · {{ practiceSettings(item.exercise,item.settings).holdSeconds }} s</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
       </template>
       <div v-if="lessonAttempts.length" class="table-scroll"><table><thead><tr><th>Incomplete attempt</th><th>Notes completed</th><th>Time</th><th>Note feedback</th></tr></thead><tbody><tr v-for="item in lessonAttempts" :key="item.id"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ item.completedNotes }} / {{ item.totalNotes }}</td><td>{{ seconds(item.durationMs) }}</td><td><AttemptFeedback :attempt="item" /></td></tr></tbody></table></div>
       <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. No audio recordings are saved.</p>
@@ -215,6 +241,6 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 </template>
 <style scoped>
 .guided{display:grid;gap:12px;margin-bottom:12px}.setup,.exercise-panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:white}.setup{display:flex;flex-wrap:wrap;align-items:end;gap:12px;background:#f8faf9}.setup label{display:grid;gap:5px;flex:1 1 180px;font-size:12px;font-weight:650;color:var(--muted)}.setup select{width:100%;padding:8px;border:1px solid #c9d9d4;border-radius:6px;background:white;color:#243c38}.setup-tonic{display:grid;gap:5px;padding:4px 8px;color:var(--teal)}.setup-tonic small,small{font-size:12px;color:var(--muted)}.section-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.section-top h2{font-size:17px;margin:0}.section-top>span{font-size:12px;color:var(--muted)}.sequence{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:6px;margin:12px 0}.step{border:1px solid var(--line);border-radius:7px;display:grid;justify-items:center;gap:3px;padding:9px 4px;background:#f8faf9}.step strong{font-size:23px;color:var(--teal)}.step>span{font-size:12px;color:var(--muted)}.step.current{border:2px solid var(--teal);background:var(--pale);padding:8px 3px}.step.complete{background:#e6f5ea;border-color:#a6d5b5}.step .check{font-size:22px;color:var(--teal);height:32px}.live-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.target,.detector{border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}.detector.tuned{background:#f0f9f3;border-color:#9ccdb0}.note-big{font-size:32px;font-weight:700;color:var(--teal);line-height:1.3}.note-big span{font-size:20px;color:#496861}.hole-labels,.flute-track{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));align-items:center;justify-items:center;gap:2px;padding:0 6px;max-width:380px}.hole-labels{margin-top:10px;font-size:10px;color:var(--muted)}.flute-track{height:32px;border-radius:10px;background:linear-gradient(#e2bf86,#c09558 55%,#d8ad6b);border:1px solid #ae804a}.finger,.mouth{width:min(15px,95%);aspect-ratio:1;border-radius:50%;border:1px solid #6e5132;background:#fff4dd}.mouth,.finger.closed{background:#30281f}.finger.partial{background:linear-gradient(90deg,#30281f 50%,#fff4dd 50%)}.meter{position:relative;height:9px;background:linear-gradient(90deg,#e7ded0 25%,#b6ddc9 25%,#b6ddc9 75%,#e7ded0 75%);border-radius:7px;margin:15px 0 5px}.zero,.needle{position:absolute;left:50%;height:15px;top:-3px;width:1px;background:#718b7d}.needle{width:4px;background:var(--teal);border-radius:3px;transform:translateX(-50%)}.meter-labels,.hold-label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}.hold-label{margin-top:15px}.guided progress{width:100%;height:9px;accent-color:var(--teal);display:block;margin-top:5px}.practice-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}.practice-actions p{margin:0;font-size:13px;color:var(--teal);font-weight:650}.action{border:1px solid var(--teal);background:var(--teal);color:white;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:650;white-space:nowrap}.action.secondary{background:white;color:var(--teal)}.error{color:#a52b23!important}.guided .fine{margin-top:8px;font-size:12px}.score{font-size:24px;color:var(--teal)}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.metrics>div{border:1px solid var(--line);padding:10px;border-radius:7px;display:grid;gap:4px}.metrics strong{font-size:23px;color:var(--teal)}.guided table{font-size:12px}.guided th,.guided td{padding:8px 10px}.scoring{font-size:13px;color:var(--muted)}.scoring summary{cursor:pointer;color:var(--teal);font-weight:600}.scoring p{font-size:13px;margin-top:8px}@media(max-width:650px){.live-grid{grid-template-columns:1fr}.sequence{grid-template-columns:repeat(3,minmax(0,1fr))}.metrics strong{font-size:18px}.practice-actions{flex-wrap:wrap}}
-.repetition-guide{margin:12px 0 6px;padding:10px 12px;background:#f0f7f4;border:1px solid #c9ded4;border-radius:7px}.repetition-guide strong{color:var(--teal);font-size:17px}.repetition-guide p{font-size:13px;margin:7px 0 0}.repetition-guide.release-prompt{background:#fff5e3;border-color:#d7b779}.completion-banner{padding:10px;background:#e6f5ea;border:1px solid #a6d5b5;border-radius:7px;color:var(--teal);margin:10px 0}.sequence-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sequence-actions span{font-size:12px;color:var(--muted)}.step.preview{background:#e3f2ed;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.action:disabled{opacity:.5;cursor:not-allowed}
+.practice-options{margin-bottom:12px}.repetition-guide{margin:12px 0 6px;padding:10px 12px;background:#f0f7f4;border:1px solid #c9ded4;border-radius:7px}.repetition-guide strong{color:var(--teal);font-size:17px}.repetition-guide p{font-size:13px;margin:7px 0 0}.repetition-guide.release-prompt{background:#fff5e3;border-color:#d7b779}.completion-banner{padding:10px;background:#e6f5ea;border:1px solid #a6d5b5;border-radius:7px;color:var(--teal);margin:10px 0}.sequence-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sequence-actions span{font-size:12px;color:var(--muted)}.step.preview{background:#e3f2ed;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.action:disabled{opacity:.5;cursor:not-allowed}
 .sequence.sarali-sequence{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}.sarali-sequence .step{min-height:53px;padding:5px 2px;gap:1px}.sarali-sequence .step strong{font-size:18px}.sarali-sequence .step>span{font-size:10px;white-space:nowrap}.sarali-sequence .step .check{height:auto;font-size:14px}.sequence.long-sequence{grid-template-columns:repeat(8,minmax(0,1fr))}.tala-panel details summary{cursor:pointer;color:var(--teal);font-weight:650;margin:8px 0}.beats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:10px 0}.beats>div{border:1px solid var(--line);border-radius:5px;display:grid;justify-items:center;padding:5px 1px;min-width:0}.beats small{font-size:10px}.beats .beat-group{border-left:3px solid var(--teal)}.beats .beat-active{background:var(--teal);color:white}.beat-active small{color:white}@media(max-width:480px){.sarali-sequence .step strong{font-size:15px}.sarali-sequence .step>span{font-size:9px;white-space:normal;text-align:center}.sequence.long-sequence{grid-template-columns:repeat(4,minmax(0,1fr))}.beats small{font-size:8px}}
 </style>

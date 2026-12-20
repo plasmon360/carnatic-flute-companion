@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {computed} from 'vue'
-import {attemptNotes,summarizeAttempt,targets,type PracticeAttempt} from './guidedPractice'
+import {attemptNotes,summarizeAttempt,entryTargets,type PracticeAttempt} from './guidedPractice'
 const props=defineProps<{attempt:PracticeAttempt}>()
 const notes=computed(()=>attemptNotes(props.attempt))
 const summary=computed(()=>summarizeAttempt(props.attempt))
-const pitches=computed(()=>targets(props.attempt.raga,props.attempt.exercise))
+const pitches=computed(()=>entryTargets(props.attempt))
 </script>
 <template>
   <details v-if="summary" class="attempt-feedback">

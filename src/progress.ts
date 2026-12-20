@@ -1,5 +1,5 @@
 import { fingeringCards } from './fingeringChart.ts'
-import { exercises, targets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
+import { exercises, targets, entryTargets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
 
 const average = (values: number[]) => values.length ? values.reduce((sum, n) => sum+n, 0)/values.length : null
 const rounded = (value: number | null) => value === null ? null : Math.round(value)
@@ -14,11 +14,11 @@ export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga,
   const sessions = history.filter(s => s.raga === raga && (exercise === 'all' || s.exercise === exercise) &&
     Number.isFinite(Date.parse(s.date)) && [s.score,s.accuracy,s.intonation,s.stability].every(validScore) &&
     Number.isFinite(s.durationMs) && s.durationMs >= 0 &&
-    exercises.some(e => e.id === s.exercise) && s.notes.length === targets(s.raga,s.exercise).length && s.notes.every(validNote))
+    exercises.some(e => e.id === s.exercise) && s.notes.length === entryTargets(s).length && s.notes.every(validNote))
     .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
   const cards = fingeringCards(raga, true)
   const swaras = cards.map(card => {
-    const observations = sessions.flatMap((session, i) => targets(raga,session.exercise).flatMap((target,j) =>
+    const observations = sessions.flatMap((session, i) => entryTargets(session).flatMap((target,j) =>
       target.offset === card.offset ? [{ note: session.notes[j], session: i }] : []))
     // Use the mean of the latest five sessions that contained this swara.
     // Each session has equal weight even if the exercise repeats a swara.

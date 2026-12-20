@@ -16,14 +16,28 @@ export const exercises = [...basicExercises, ...saraliExercises]
 export function isSarali(id: ExerciseId): id is SaraliId { return id.startsWith('sarali-') }
 export const holdMs = 1000
 export const tolerance = 25
-export function targets(raga: PracticeRaga, exercise: ExerciseId) {
+export type PracticeSettings = {repetitions:number; holdSeconds:number}
+export const defaultRepetitions = (exercise:ExerciseId)=>exercise==='sa'?3:1
+export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings):PracticeSettings {
+  const max=isSarali(exercise)?5:10
+  return {
+    repetitions: settings && Number.isInteger(settings.repetitions) && settings.repetitions>=1 && settings.repetitions<=max ? settings.repetitions : defaultRepetitions(exercise),
+    holdSeconds: settings && [1,2,3,4,5].includes(settings.holdSeconds) ? settings.holdSeconds : 1,
+  }
+}
+export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise)) {
   const cards = fingeringCards(raga,true)
   const lesson = saraliExercises.find(e=>e.id===exercise)
-  const notes = lesson ? parseSarali(lesson.lines) : basicExercises.find(e=>e.id===exercise)!.degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
-  return notes.map(n=>({...cards[n.degree],...n}))
+  const notes = lesson ? parseSarali(lesson.lines) : (exercise==='sa'?[0]:basicExercises.find(e=>e.id===exercise)!.degrees).map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
+  const count=practiceSettings(exercise,{repetitions,holdSeconds:1}).repetitions
+  const units=notes.reduce((sum,n)=>sum+n.units,0)
+  return Array.from({length:count},(_,rep)=>notes.map(n=>({...cards[n.degree],...n,startUnit:n.startUnit+rep*units,line:n.line+rep*(lesson?.lines.length??1),repetition:rep+1}))).flat()
+}
+export function entryTargets(entry:Pick<PracticeLogEntry,'raga'|'exercise'|'settings'>) {
+  return targets(entry.raga,entry.exercise,practiceSettings(entry.exercise,entry.settings).repetitions)
 }
 export type NoteResult = { accuracy: number; intonation: number; stability: number; meanError: number; holdMs: number; acquisitionMs: number }
-export type PracticeResult = { id?: string; date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
+export type PracticeResult = { settings?:PracticeSettings; id?: string; date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
 const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)))
 const mean = (xs: number[]) => xs.reduce((a,b) => a+b,0)/xs.length
 
@@ -102,7 +116,7 @@ export class PracticeSession {
 }
 export const historyKey = 'carnatic-flute-practice-v1'
 export type PracticeAttempt = {
-  id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
+  settings?:PracticeSettings; id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
   completedNotes: number; totalNotes: number; durationMs: number; notes?: NoteResult[]
 }
 export type PracticeLogEntry = PracticeResult | PracticeAttempt

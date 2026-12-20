@@ -47,3 +47,5 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [ ] Rhythm scoring, breath/tone analysis and formal lesson readiness.
 
 - [x] Explicit Steady Sa repetition counter, incomplete-attempt note feedback and individual log deletion.
+
+- [x] Configurable note hold durations and automatic sequence repetitions, with settings saved per attempt.

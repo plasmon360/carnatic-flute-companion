@@ -94,3 +94,40 @@ test('delete removes only the chosen log and preserves other saved sessions',asy
   assert.deepEqual(readPracticeLog(storage),[other])
   assert.throws(()=>deletePracticeEntry({getItem:storage.getItem,setItem:()=>{throw Error('blocked')}},other))
 })
+
+test('configured Steady Sa repetitions and hold times are saved and compared with legacy sessions',async()=>{
+  const {entryTargets,practiceSettings}=await import('../src/guidedPractice.ts')
+  const settings={repetitions:5,holdSeconds:2}
+  const notes=targets('shankarabharanam','sa',settings.repetitions)
+  assert.equal(notes.length,5)
+  assert.equal(targets('shankarabharanam','sa').length,3)
+  const session=new PracticeSession(notes.map(n=>n.frequency),0,notes.map(n=>n.units*settings.holdSeconds))
+  let now=0
+  for(let rep=0;rep<5;rep++){
+    const start=now
+    for(let t=0;t<2000;t+=100){session.sample(notes[0].frequency,now);now+=100}
+    assert.equal(session.index,rep)
+    session.sample(notes[0].frequency,start+2000);now+=100
+    assert.equal(session.index,rep+1)
+    if(rep<4){assert.equal(session.done,false);session.sample(null,now);now+=100;session.sample(null,now);now+=100}
+  }
+  assert.equal(session.done,true)
+  const result={...session.result('shankarabharanam','sa',now),id:'five',settings}
+  const storage=memoryStorage()
+  savePracticeEntry(storage,result)
+  const saved=readHistory(storage)[0]
+  assert.deepEqual(saved.settings,settings)
+  assert.equal(entryTargets(saved).length,5)
+  assert.equal(summarizeProgress([saved],'shankarabharanam','sa').sessions.length,1)
+  assert.equal(practiceSettings('sa').repetitions,3)
+})
+test('full exercise repetitions retain ordering and Sarali sustained units',()=>{
+  const twice=targets('harikambhoji','two',2)
+  assert.deepEqual(twice.map(n=>n.offset),[0,2,0,2,0,2,0,2])
+  assert.deepEqual(twice.map(n=>n.repetition),[1,1,1,1,2,2,2,2])
+  const lesson=targets('harikambhoji','sarali-10',1)
+  const repeated=targets('harikambhoji','sarali-10',3)
+  assert.equal(repeated.length,lesson.length*3)
+  assert.equal(repeated[lesson.length].startUnit,32)
+  assert.equal(repeated.reduce((sum,n)=>sum+n.units,0),96)
+})

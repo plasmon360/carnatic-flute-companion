@@ -10,7 +10,7 @@ import { myFlute } from './fluteAcoustics'
 import { TonePlayer, toneKey, createToneControls, type ToneSound } from './tonePlayer'
 import { families, noteAt, pitchNames, swaras } from './swaras'
 
-const toneSound = ref<ToneSound>('pure')
+const toneSound = ref<ToneSound>('flute')
 const volume = ref(60)
 const toneControls = createToneControls(new TonePlayer(), toneSound, volume)
 const { playing, playingName, audioError, stop: stopTone } = toneControls
