@@ -6,7 +6,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, targets, entryTargets, practiceSettings, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, targets, entryTargets, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
@@ -182,7 +182,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
     <div class="exercise-panel">
       <div class="setup practice-options">
         <label>Difficulty<select v-model="difficulty" :disabled="active || previewing"><option v-for="d in difficulties" :key="d.id" :value="d.id">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
-        <label>{{ sarali ? 'Hold time per unit' : 'Hold each note' }}<select v-model.number="holdSeconds" :disabled="active || previewing"><option v-for="s in [1,2,3,4,5]" :key="s" :value="s">{{ s }} {{ s===1?'second':'seconds' }}</option></select></label>
+        <label>{{ sarali ? 'Hold time per unit' : 'Hold each note' }}<select v-model.number="holdSeconds" :disabled="active || previewing"><option v-for="s in holdSecondOptions" :key="s" :value="s">{{ s }} {{ s===1?'second':'seconds' }}</option></select></label>
         <label>{{ steadySa ? 'Sa repetitions' : 'Repeat full sequence' }}<select v-model.number="repetitions" :disabled="active || previewing"><option v-for="n in (sarali?[1,2,3,4,5]:[1,2,3,4,5,6,7,8,9,10])" :key="n" :value="n">{{ n }} {{ n===1?'time':'times' }}</option></select></label>
         <div class="setup-tonic"><small>Minimum playing time</small><strong>{{ sequence.reduce((sum,n)=>sum+n.units,0)*holdSeconds }} s</strong></div>
       </div>

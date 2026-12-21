@@ -131,3 +131,17 @@ test('full exercise repetitions retain ordering and Sarali sustained units',()=>
   assert.equal(repeated[lesson.length].startUnit,32)
   assert.equal(repeated.reduce((sum,n)=>sum+n.units,0),96)
 })
+
+test('half-second hold settings survive a saved practice session',async()=>{
+  const {practiceSettings}=await import('../src/guidedPractice.ts')
+  const settings={repetitions:1,holdSeconds:0.5,difficulty:'beginner' as const}
+  const sa=targets('shankarabharanam','sa',1)[0].frequency
+  const s=new PracticeSession([sa],0,[settings.holdSeconds])
+  for(let t=0;t<=500;t+=100)s.sample(sa,t)
+  const storage=memoryStorage()
+  savePracticeEntry(storage,{...s.result('shankarabharanam','sa',500),settings})
+  const saved=readHistory(storage)[0]
+  assert.equal(practiceSettings('sa',saved.settings).holdSeconds,0.5)
+  assert.equal(saved.notes[0].holdMs,500)
+  assert.equal(summarizeProgress([saved],'shankarabharanam','sa').sessions.length,1)
+})

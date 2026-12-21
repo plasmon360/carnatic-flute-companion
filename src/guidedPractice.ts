@@ -16,6 +16,7 @@ export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId
 export const exercises = [...basicExercises, ...saraliExercises]
 export function isSarali(id: ExerciseId): id is SaraliId { return id.startsWith('sarali-') }
 export const holdMs = 1000
+export const holdSecondOptions = [0.5,1,2,3,4,5] as const
 export const tolerance = 25
 export const difficulties = [
   {id:'beginner',name:'Beginner',cents:40},
@@ -30,7 +31,7 @@ export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings
   const max=isSarali(exercise)?5:10
   return {
     repetitions: settings && Number.isInteger(settings.repetitions) && settings.repetitions>=1 && settings.repetitions<=max ? settings.repetitions : defaultRepetitions(exercise),
-    holdSeconds: settings && [1,2,3,4,5].includes(settings.holdSeconds) ? settings.holdSeconds : 1,
+    holdSeconds: settings && holdSecondOptions.some(seconds=>seconds===settings.holdSeconds) ? settings.holdSeconds : 1,
     difficulty:difficultyFor(settings?.difficulty).id,
   }
 }
