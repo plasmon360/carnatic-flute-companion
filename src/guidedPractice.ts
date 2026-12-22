@@ -4,7 +4,11 @@ import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
 export type PracticeRaga = Exclude<RagaId, 'all'>
 export const basicExercises = [
-  { id: 'sa', name: 'Steady Sa', degrees: [0,0,0] },
+  { id: 'sa', name: 'Steady Sa', degrees: [0] },
+  { id: 'ma', name: 'Steady Ma', degrees: [3] },
+  { id: 'pa', name: 'Steady Pa', degrees: [4] },
+  { id: 'dha', name: 'Steady Dha', degrees: [5] },
+  { id: 'ni', name: 'Steady Ni', degrees: [6] },
   { id: 'two', name: 'Sa and Ri', degrees: [0,1,0,1] },
   { id: 'three', name: 'Three-note pattern', degrees: [0,1,2,0,1,2] },
   { id: 'return', name: 'Up and back', degrees: [0,1,2,1,0] },
@@ -26,7 +30,11 @@ export const difficulties = [
 export type Difficulty = typeof difficulties[number]['id']
 export type PracticeSettings = {repetitions:number; holdSeconds:number; difficulty?:Difficulty}
 export function difficultyFor(id?:Difficulty) { return difficulties.find(d=>d.id===id)??difficulties[1] }
-export const defaultRepetitions = (exercise:ExerciseId)=>exercise==='sa'?3:1
+export function steadyNoteName(exercise:ExerciseId) {
+  const basic=basicExercises.find(e=>e.id===exercise)
+  return basic?.degrees.length===1 ? basic.name.replace('Steady ','') : null
+}
+export const defaultRepetitions = (exercise:ExerciseId)=>steadyNoteName(exercise)?3:1
 export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings):Required<PracticeSettings> {
   const max=isSarali(exercise)?5:10
   return {
@@ -38,7 +46,7 @@ export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings
 export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise), scale:FluteScale=defaultScale) {
   const cards = fingeringCards(raga,true,scale)
   const lesson = saraliExercises.find(e=>e.id===exercise)
-  const notes = lesson ? parseSarali(lesson.lines) : (exercise==='sa'?[0]:basicExercises.find(e=>e.id===exercise)!.degrees).map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
+  const notes = lesson ? parseSarali(lesson.lines) : basicExercises.find(e=>e.id===exercise)!.degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
   const count=practiceSettings(exercise,{repetitions,holdSeconds:1}).repetitions
   const units=notes.reduce((sum,n)=>sum+n.units,0)
   return Array.from({length:count},(_,rep)=>notes.map(n=>({...cards[n.degree],...n,startUnit:n.startUnit+rep*units,line:n.line+rep*(lesson?.lines.length??1),repetition:rep+1}))).flat()

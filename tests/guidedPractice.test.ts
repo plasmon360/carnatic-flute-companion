@@ -100,3 +100,32 @@ test('half-second practice requires a continuous 500 ms hold and keeps pitch tol
   assert.equal(s.done,true)
   assert.equal(s.results[0].holdMs,500)
 })
+
+test('individual upper swaras use three separate holds and the selected raga and Sa',async()=>{
+  const {steadyNoteName,defaultRepetitions}=await import('../src/guidedPractice.ts')
+  for(const [exercise,name,symbol,pitch] of [
+    ['ma','Ma','M₁','B♭5'],['pa','Pa','P','C6'],['dha','Dha','D₁','C♯6'],['ni','Ni','N₃','E6']
+  ] as const){
+    assert.equal(steadyNoteName(exercise),name)
+    assert.equal(defaultRepetitions(exercise),3)
+    const notes=targets('mayamalavagowla',exercise)
+    assert.deepEqual(notes.map(n=>n.symbols[0]),[symbol,symbol,symbol])
+    assert.deepEqual(notes.map(n=>n.name),[pitch,pitch,pitch])
+    assert.deepEqual(notes.map(n=>n.repetition),[1,2,3])
+    assert.equal(targets('mayamalavagowla',exercise,5).length,5)
+    const s=new PracticeSession(notes.map(n=>n.frequency),0,[0.5,0.5,0.5])
+    hold(s,notes[0].frequency,0)
+    assert.equal(s.index,1)
+    assert.ok(s.needsRelease)
+    s.sample(null,1100);s.sample(null,1200)
+    hold(s,notes[1].frequency,1300)
+    assert.equal(s.index,2)
+    s.sample(null,2400);s.sample(null,2500)
+    hold(s,notes[2].frequency,2600)
+    assert.ok(s.done)
+  }
+  assert.equal(targets('shankarabharanam','dha')[0].name,'D6')
+  assert.equal(targets('harikambhoji','ni')[0].name,'E♭6')
+  assert.equal(targets('shankarabharanam','ma',1,{tonic:0,octave:4})[0].name,'F4')
+  assert.equal(steadyNoteName('three'),null)
+})

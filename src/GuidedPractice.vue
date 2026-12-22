@@ -8,7 +8,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, targets, entryTargets, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
@@ -34,7 +34,7 @@ const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
 const ladderRungs = computed(()=>fingeringCards(raga.value,true,props.scale))
 const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale))
 const notesPerRep=computed(()=>targets(raga.value,exercise.value,1,props.scale).length)
-const steadySa = computed(() => exercise.value==='sa')
+const steadyNote = computed(() => steadyNoteName(exercise.value))
 const tone = inject(toneKey)!
 const previewButton = Symbol('exercise-preview')
 const previewing = computed(() => tone.playing.value === previewButton)
@@ -42,8 +42,8 @@ const previewIndex = computed(() => previewing.value ? tone.sequenceIndex.value 
 const index = ref(0)
 const completedReps=computed(()=>Math.floor(index.value/notesPerRep.value))
 const currentRep=computed(()=>Math.min(repetitions.value,Math.floor((previewIndex.value??index.value)/notesPerRep.value)+1))
-const visibleStart=computed(()=>steadySa.value?0:(currentRep.value-1)*notesPerRep.value)
-const visibleSequence=computed(()=>steadySa.value?sequence.value:sequence.value.slice(visibleStart.value,visibleStart.value+notesPerRep.value))
+const visibleStart=computed(()=>steadyNote.value?0:(currentRep.value-1)*notesPerRep.value)
+const visibleSequence=computed(()=>steadyNote.value?sequence.value:sequence.value.slice(visibleStart.value,visibleStart.value+notesPerRep.value))
 const progress = ref(0)
 const release = ref(false)
 const latest = ref<number | null>(null)
@@ -108,8 +108,8 @@ const feedback = computed(() => {
   if (previewing.value) return 'Listen to the exercise. Then try it on your flute.'
   if (result.value) return 'Exercise complete!'
   if (!active.value) return 'Listen to the notes, then start when ready.'
-  if (release.value) return steadySa.value ? 'Repetition '+index.value+' complete. Stop blowing briefly, then play Sa for repetition '+(index.value+1)+'.' : 'Stop blowing briefly, then play the same note again.'
-  if (cents.value === null) return steadySa.value ? 'Play Sa for repetition '+(index.value+1)+'.' : 'Play the highlighted note.'
+  if (release.value) return steadyNote.value ? 'Repetition '+index.value+' complete. Stop blowing briefly, then play '+steadyNote.value+' for repetition '+(index.value+1)+'.' : 'Stop blowing briefly, then play the same note again.'
+  if (cents.value === null) return steadyNote.value ? 'Play '+steadyNote.value+' for repetition '+(index.value+1)+'.' : 'Play the highlighted note.'
   if (Math.abs(cents.value) >= 50) return 'Different note — check your fingering.'
   if (!inTune.value) return cents.value < 0 ? 'A little flat — gently adjust the air stream.' : 'A little sharp — gently adjust the air stream.'
   return 'Correct note — keep holding it.'
@@ -192,18 +192,18 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <div class="setup practice-options">
         <label>Difficulty<select v-model="difficulty" :disabled="active || previewing"><option v-for="d in difficulties" :key="d.id" :value="d.id">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
         <label>{{ sarali ? 'Hold time per unit' : 'Hold each note' }}<select v-model.number="holdSeconds" :disabled="active || previewing"><option v-for="s in holdSecondOptions" :key="s" :value="s">{{ s }} {{ s===1?'second':'seconds' }}</option></select></label>
-        <label>{{ steadySa ? 'Sa repetitions' : 'Repeat full sequence' }}<select v-model.number="repetitions" :disabled="active || previewing"><option v-for="n in (sarali?[1,2,3,4,5]:[1,2,3,4,5,6,7,8,9,10])" :key="n" :value="n">{{ n }} {{ n===1?'time':'times' }}</option></select></label>
+        <label>{{ steadyNote ? steadyNote+' repetitions' : 'Repeat full sequence' }}<select v-model.number="repetitions" :disabled="active || previewing"><option v-for="n in (sarali?[1,2,3,4,5]:[1,2,3,4,5,6,7,8,9,10])" :key="n" :value="n">{{ n }} {{ n===1?'time':'times' }}</option></select></label>
         <div class="setup-tonic"><small>Minimum playing time</small><strong>{{ sequence.reduce((sum,n)=>sum+n.units,0)*holdSeconds }} s</strong></div>
       </div>
       <div class="section-top"><h2>Play the sequence</h2><div class="sequence-actions"><span aria-live="polite">{{ previewing ? 'Listening · ' + ((previewIndex ?? 0) + 1) : index }} of {{ sequence.length }} notes</span><button type="button" class="action secondary" :disabled="active" @click="playDemo">{{ previewing ? '■ Stop exercise' : '▶ Listen to exercise' }}</button></div></div>
       <div class="repetition-guide" :class="{ 'release-prompt':release && active }">
         <div class="section-top"><strong>{{ index === sequence.length && !previewing ? 'All '+repetitions+' repetitions complete' : 'Repetition '+currentRep+' of '+repetitions }}</strong><span>{{ completedReps }} / {{ repetitions }} completed</span></div>
         <progress :value="completedReps" :max="repetitions" aria-label="Repetitions completed"></progress>
-        <p>{{ release && active ? 'Stop blowing briefly, then play the same note again.' : steadySa ? 'Play Sa '+repetitions+' separate times. Hold for '+holdSeconds+' s each, then stop blowing briefly between repetitions.' : 'Play the full sequence '+repetitions+' time(s). The next repetition begins automatically.' }}</p>
+        <p>{{ release && active ? 'Stop blowing briefly, then play the same note again.' : steadyNote ? 'Play '+steadyNote+' '+repetitions+' separate times. Hold for '+holdSeconds+' s each, then stop blowing briefly between repetitions.' : 'Play the full sequence '+repetitions+' time(s). The next repetition begins automatically.' }}</p>
       </div>
       <div class="sequence" :class="{ 'sarali-sequence': sarali, 'long-sequence': !sarali && visibleSequence.length > 8 }" :style="{ '--count': visibleSequence.length }">
         <div v-for="(note,i) in visibleSequence" :key="i" class="step" :style="sarali ? { gridColumn: 'span ' + note.units } : undefined" :class="{ current: !previewing && i + visibleStart === index, complete: !previewing && i + visibleStart < index, preview: previewIndex === i + visibleStart }" :aria-current="i + visibleStart === (previewIndex ?? index) ? 'step' : undefined">
-          <small v-if="steadySa">Rep {{ i+1 }}</small><strong>{{ note.symbols[0] }}</strong><span>{{ note.name }}<template v-if="note.units>1"> · ×{{ note.units }}</template></span><span v-if="i + visibleStart < index" class="check" aria-label="Completed">✓</span><ToneButton v-else-if="!sarali" :pitch="note" compact :disabled="active || previewing" />
+          <small v-if="steadyNote">Rep {{ i+1 }}</small><strong>{{ note.symbols[0] }}</strong><span>{{ note.name }}<template v-if="note.units>1"> · ×{{ note.units }}</template></span><span v-if="i + visibleStart < index" class="check" aria-label="Completed">✓</span><ToneButton v-else-if="!sarali" :pitch="note" compact :disabled="active || previewing" />
         </div>
       </div>
       <div :class="{'game-layout':gameMode && !sarali}">

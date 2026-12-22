@@ -56,3 +56,5 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 
 - [x] Optional camera preview and local video/audio recording with shared microphone, replay, download and delete.
 - [ ] Link video clips to individual practice logs and synchronized pitch feedback.
+
+- [x] Individual steady Ma, Pa, Dha and Ni exercises with configurable separate holds and raga-specific pitch targets.

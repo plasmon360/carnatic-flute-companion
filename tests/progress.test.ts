@@ -45,3 +45,15 @@ test('unified history shows completed and incomplete attempts across all ragas, 
   assert.deepEqual(filterPracticeLog(log,'harikambhoji','sa'),[])
   assert.equal(log[0],a)
 })
+
+test('steady Ma, Pa, Dha and Ni appear separately in practice progress and recommendations',()=>{
+  for(const exercise of ['ma','pa','dha','ni'] as const){
+    const first=session('2026-12-20','mayamalavagowla',exercise)
+    const second=session('2026-12-21','mayamalavagowla',exercise)
+    const progress=summarizeProgress([first,second],'mayamalavagowla',exercise)
+    assert.equal(progress.sessions.length,2)
+    assert.equal(progress.practiced,1)
+    assert.equal(progress.weakest?.count,6)
+    assert.equal(progress.recommended?.id,exercise)
+  }
+})
