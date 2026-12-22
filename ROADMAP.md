@@ -53,3 +53,6 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [x] Global flute Sa selector (F5 default, C3–B5), saved across visits; reference pitches, tuner, charts and practice all transpose. Practice logs retain the instrument's Sa; older logs belong to F5.
 
 - [x] Optional Kuromi Swara Ladder practice view: one hop and star per accepted note, ascending and descending relative swaras; normal practice stays the default.
+
+- [x] Optional camera preview and local video/audio recording with shared microphone, replay, download and delete.
+- [ ] Link video clips to individual practice logs and synchronized pitch feedback.

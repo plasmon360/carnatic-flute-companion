@@ -1,7 +1,7 @@
 import { onUnmounted, ref } from 'vue'
 import { detectPitch } from './pitchDetector'
 
-export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number) => void) {
+export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number) => void, onListening?: (stream: MediaStream) => void) {
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
   const frequency = ref<number | null>(null)
   const message = ref('')
@@ -62,6 +62,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
       const spectrum = new Float32Array(analyser.frequencyBinCount)
       let recent: number[] = []
       state.value = 'listening'
+      onListening?.(localStream)
       for (const track of localStream.getAudioTracks()) {
         track.addEventListener('ended', () => {
           if (id !== session) return

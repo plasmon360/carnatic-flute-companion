@@ -108,7 +108,7 @@ const y = (p:number)=>174-p*1.5
         <p class="fine">Based on the five latest completed sessions containing each swara. Negative pitch bias means flat; positive means sharp.</p>
       </div>
     </details>
-    <p class="fine footer-note">Up to 100 practice logs are saved on this browser. No audio is stored.</p>
+    <p class="fine footer-note">Up to 100 practice logs are saved on this browser. Optional camera recordings are stored separately on this device.</p>
   </section>
 </template>
 <style scoped>

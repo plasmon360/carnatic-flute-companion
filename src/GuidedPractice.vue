@@ -3,6 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import { scalePitch, sameScale, type FluteScale } from './fluteScale'
 import AttemptFeedback from './AttemptFeedback.vue'
 import SwaraLadder from './SwaraLadder.vue'
+import PracticeCamera from './PracticeCamera.vue'
 import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, matchFingeringPitch, fingeringCards } from './fingeringChart'
@@ -14,6 +15,8 @@ const emit = defineEmits<{ change: [] }>()
 const props = defineProps<{ course?: 'sarali'; scale:FluteScale }>()
 const sarali = props.course === 'sarali'
 const gameMode = ref(false)
+const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
+const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
 const sa=computed(()=>scalePitch(props.scale))
@@ -88,11 +91,12 @@ function onSample(frequency: number | null, now: number) {
     result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings,scale:attempt?.scale}
     savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
     attempt = null
+    cameraTools.value?.stopRecording()
     stop()
     session = null
   } else if (previousIndex !== session.index || now-lastSavedAt >= 5000) checkpoint(now)
 }
-const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample)
+const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample, stream=>cameraTools.value?.startRecording(stream))
 const active = computed(() => state.value === 'listening' || state.value === 'requesting')
 const target = computed(() => sequence.value[Math.min(previewIndex.value ?? index.value, sequence.value.length-1)])
 const reading = computed(() => matchFingeringPitch(latest.value, raga.value, true,props.scale))
@@ -111,13 +115,14 @@ const feedback = computed(() => {
   return 'Correct note — keep holding it.'
 })
 function reset() {
+  cameraTools.value?.stopRecording()
   finishAttempt()
   stop()
   session = null
   index.value = 0; progress.value = 0; release.value = false; latest.value = null; result.value = null
 }
 function begin() { tone.stop(); reset(); savedNotice.value = ''; void start() }
-watch(state, value => { if (value === 'error') finishAttempt() })
+watch(state, value => { if (value === 'error') {cameraTools.value?.stopRecording();finishAttempt()} })
 const bpm = ref(60)
 const speed = ref(1)
 const clock = ref(performance.now())
@@ -140,7 +145,7 @@ function playDemo() {
   guideStart.value = null
   tone.playSequence(sequence.value,previewButton,sarali ? sequence.value.map(n=>n.units*60/(bpm.value*speed.value)) : sequence.value.map(n=>n.units*holdSeconds.value))
 }
-onBeforeUnmount(() => { finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
+onBeforeUnmount(() => { cameraTools.value?.stopRecording();finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
 watch([raga,exercise], () => {
   reset(); guideStart.value = null; emit('change')
   const last=scaleLog.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
@@ -223,11 +228,12 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
         </div>
       </div>
       </div>
+      <PracticeCamera ref="cameraTools" :active="active" :title="exerciseName(exercise)+' · '+ragaName(raga)+' · '+sa.name" @record-ready="recordReady=$event" />
       <div v-if="result" class="section-top completion-banner"><strong>Exercise complete · {{ result.score }}/100</strong><a href="#progress">View saved progress →</a></div>
       <div class="practice-actions">
         <p role="status" :class="{ error: state === 'error' }">{{ feedback }}</p>
         <button v-if="active" class="action secondary" @click="reset">{{ state === 'requesting' ? 'Cancel' : 'Stop & save' }}</button>
-        <button v-else class="action" @click="begin">{{ result ? 'Practice again' : 'Start practice' }}</button>
+        <button v-else class="action" @click="begin">{{ recordReady ? 'Start practice & record' : result ? 'Practice again' : 'Start practice' }}</button>
       </div>
       <p v-if="savedNotice" role="status" class="fine">{{ savedNotice }}</p>
       <p v-else-if="active && state === 'listening'" class="fine">{{ saveError ? 'Unable to save to browser storage.' : 'Practice is saved automatically, even if you stop early.' }}</p>
@@ -248,7 +254,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
         <div class="table-scroll"><table><thead><tr><th>Date</th><th>Exercise</th><th>Raga</th><th>Settings</th><th>Score</th><th>Details</th></tr></thead><tbody><tr v-for="(item,i) in lessonHistory" :key="i"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ exerciseName(item.exercise) }}</td><td>{{ ragaName(item.raga) }}</td><td>{{ practiceSettings(item.exercise,item.settings).repetitions }}× · {{ practiceSettings(item.exercise,item.settings).holdSeconds }} s · {{ difficultyFor(item.settings?.difficulty).name }}</td><td>{{ item.score }}%</td><td><button class="action secondary" :disabled="active" @click="showResult(item)">View result</button></td></tr></tbody></table></div>
       </template>
       <div v-if="lessonAttempts.length" class="table-scroll"><table><thead><tr><th>Incomplete attempt</th><th>Notes completed</th><th>Time</th><th>Note feedback</th></tr></thead><tbody><tr v-for="item in lessonAttempts" :key="item.id"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ item.completedNotes }} / {{ item.totalNotes }}</td><td>{{ seconds(item.durationMs) }}</td><td><AttemptFeedback :attempt="item" /></td></tr></tbody></table></div>
-      <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. No audio recordings are saved.</p>
+      <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. Optional camera recordings are saved separately on this device.</p>
     </div>
     <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings closest to the requested pitch during attempts. Silence is excluded. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
   </section>
