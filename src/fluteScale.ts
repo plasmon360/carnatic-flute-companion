@@ -4,12 +4,12 @@ export type FluteScale = { tonic:number; octave:number }
 export const defaultScale:FluteScale = {tonic:5,octave:5}
 export const scaleOctaves = [3,4,5] as const
 export const scaleStorageKey = 'carnatic-flute-scale-v1'
-export function normalizeScale(value:unknown):FluteScale {
+export function normalizeScale(value:unknown,fallback:FluteScale=defaultScale):FluteScale {
   if(value && typeof value==='object' && 'tonic' in value && 'octave' in value &&
     typeof value.tonic==='number' && Number.isInteger(value.tonic) && value.tonic>=0 && value.tonic<12 &&
     typeof value.octave==='number' && Number.isInteger(value.octave) && value.octave>=3 && value.octave<=5)
     return {tonic:value.tonic,octave:value.octave}
-  return {...defaultScale}
+  return {...fallback}
 }
 export function scaleId(scale?:FluteScale) {
   const s=normalizeScale(scale)

@@ -1,17 +1,20 @@
 import { defaultScale, sameScale, scalePitch, type FluteScale } from './fluteScale.ts'
+import { hindustaniSwaras } from './instrument.ts'
 import { swaras } from './swaras.ts'
 
 export type HoleState = 'open' | 'closed' | 'partial'
-export type RagaId = 'all' | 'shankarabharanam' | 'mayamalavagowla' | 'harikambhoji'
+export type RagaId = 'all' | 'bansuri-all' | 'bilawal' | 'shankarabharanam' | 'mayamalavagowla' | 'harikambhoji'
 export const ragas: readonly { id: RagaId; name: string; symbols: readonly string[] }[] = [
+  { id: 'bansuri-all', name: 'All 12 pitches', symbols: [] },
+  { id: 'bilawal', name: 'Bilawal (shuddha swaras)', symbols: ['Sa','Re','Ga','Ma','Pa','Dha','Ni'] },
   { id: 'all', name: 'All 12 pitches', symbols: [] },
   { id: 'shankarabharanam', name: 'Shankarabharanam', symbols: ['S', 'R₂', 'G₃', 'M₁', 'P', 'D₂', 'N₃'] },
   { id: 'harikambhoji', name: 'Harikambhoji', symbols: ['S', 'R₂', 'G₃', 'M₁', 'P', 'D₂', 'N₂'] },
   { id: 'mayamalavagowla', name: 'Mayamalavagowla', symbols: ['S', 'R₁', 'G₃', 'M₁', 'P', 'D₁', 'N₃'] },
 ]
 
-function holes(closed: number[], partial?: number): HoleState[] {
-  return Array.from({ length: 8 }, (_, i) => i + 1 === partial ? 'partial' : closed.includes(i + 1) ? 'closed' : 'open')
+function holes(closed: number[], partial?: number, count=8): HoleState[] {
+  return Array.from({ length: count }, (_, i) => i + 1 === partial ? 'partial' : closed.includes(i + 1) ? 'closed' : 'open')
 }
 
 // Typical Carnatic venu fingerings, numbered from the mouth hole.
@@ -33,11 +36,23 @@ const patterns = [
   { holes: holes([1,2]), air: 'Faster', reported: false },
 ] as const
 
+// Six primary finger holes, with any optional tuning hole left open.
+const bansuriPatterns = [
+  [3,0],[2,3],[2,0],[1,2],[1,0],[0,1],[0,0],
+  [6,0],[5,6],[5,0],[4,5],[4,0],[3,0],
+].map(([closed,partial],offset)=>({
+  holes:holes(Array.from({length:closed},(_,i)=>i+1),partial||undefined,6),
+  air:offset>=7?'Faster':'Normal',reported:false,
+}))
+export function isBansuriRaga(raga:RagaId){return raga==='bilawal'||raga==='bansuri-all'}
+export function instrumentRagas(bansuri:boolean){return ragas.filter(r=>isBansuriRaga(r.id)===bansuri)}
+
 export function fingeringCards(raga: RagaId, includeUpperSa: boolean = false, scale:FluteScale=defaultScale) {
   const selected = ragas.find(r => r.id === raga)!
-  return patterns.flatMap((pattern, offset) => {
+  const bansuri=isBansuriRaga(raga)
+  return (bansuri?bansuriPatterns:patterns).flatMap((pattern, offset) => {
     if (offset === 12 && !includeUpperSa) return []
-    const symbols = offset === 12 ? ['S′'] : swaras.filter(s => s.offset === offset && (raga === 'all' || selected.symbols.includes(s.symbol))).map(s => s.symbol)
+    const symbols = offset === 12 ? [bansuri?'Sa′':'S′'] : (bansuri?hindustaniSwaras:swaras).filter(s => s.offset === offset && (raga === 'all' || raga === 'bansuri-all' || selected.symbols.includes(s.symbol))).map(s => s.symbol)
     if (!symbols.length) return []
     return [{
       ...pattern, reported:pattern.reported && sameScale(scale,defaultScale), offset, symbols,
@@ -52,7 +67,7 @@ export function describeFingering(pattern: readonly HoleState[]) {
   const instructions = []
   if (closed.length) instructions.push('Close ' + (closed.length === 1 ? 'hole ' : 'holes ') + closed.join(', '))
   if (partial.length) instructions.push('Partly cover hole ' + partial.join(', '))
-  if (!instructions.length) return 'Open all eight holes.'
+  if (!instructions.length) return pattern.length===8?'Open all eight holes.':'Open all six holes.'
   return instructions.join('. ') + '. Leave the rest open.'
 }
 

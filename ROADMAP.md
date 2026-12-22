@@ -58,3 +58,11 @@ The chart presents standard reference patterns to test, not confirmed fingerings
 - [ ] Link video clips to individual practice logs and synchronized pitch feedback.
 
 - [x] Individual steady Ma, Pa, Dha and Ni exercises with configurable separate holds and raga-specific pitch targets.
+
+## Hindustani bansuri track
+
+- [x] Global instrument selection (bansuri default), independent Sa settings (C5 bansuri, F5 venu).
+- [x] Hindustani terminology, Bilawal and chromatic six-hole fingerings, live tuner and existing guided exercises.
+- [x] Separate practice history views by instrument, thaat/raga and tonic.
+- [ ] More progressive alankars, taal and tempo training for bansuri.
+- [ ] Personal fingering calibration for both instruments.

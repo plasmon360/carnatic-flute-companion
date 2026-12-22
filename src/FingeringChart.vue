@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
-import { describeFingering, fingeringCards, matchFingeringPitch, practiceToleranceCents, ragas, type RagaId } from './fingeringChart'
+import { describeFingering, fingeringCards, matchFingeringPitch, practiceToleranceCents, instrumentRagas, type RagaId } from './fingeringChart'
 import { scalePitch, sameScale, defaultScale, type FluteScale } from './fluteScale'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
-const props=defineProps<{scale:FluteScale}>()
+const props=defineProps<{scale:FluteScale; bansuri?:boolean}>()
 const emit = defineEmits<{ change: [] }>()
-const raga = ref<RagaId>('all')
+const raga = ref<RagaId>(props.bansuri?'bilawal':'all')
 const includeUpperSa = ref(false)
 const showDetails = ref(false)
 const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value,props.scale))
@@ -38,7 +38,7 @@ const feedback = computed(() => {
       <div class="scale-control">
         <label for="raga-choice">Practice scale</label>
         <select id="raga-choice" v-model="raga">
-          <option v-for="item in ragas" :key="item.id" :value="item.id">{{ item.name }}</option>
+          <option v-for="item in instrumentRagas(!!bansuri)" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
       </div>
       <div class="sa-reference"><span>My flute · middle Sa</span><strong>{{ sa.name }} <span>· {{ sa.frequency.toFixed(2) }} Hz</span></strong></div>
@@ -67,7 +67,7 @@ const feedback = computed(() => {
       </div>
       <span class="tolerance">±{{ practiceToleranceCents }} cents = in tune</span><span class="count" aria-live="polite">{{ cards.length }} notes</span>
     </div>
-    <p v-if="showDetails" class="fine chart-instructions">Holes 1–8 are counted from the mouth hole. These are reference patterns to verify on your flute; adjust partial closures and airflow.</p>
+    <p v-if="showDetails" class="fine chart-instructions">Holes 1–{{ bansuri?6:8 }} are counted from the mouth hole. These are reference patterns to verify on your flute; adjust partial closures and airflow.</p>
     <div class="fingering-grid">
       <article v-for="card in cards" :key="card.offset" class="finger-card" :class="{ reported: card.reported, detected: activeOffset === card.offset, accurate: activeOffset === card.offset && reading?.inTune, offpitch: activeOffset === card.offset && !reading?.inTune }">
         <div class="note-heading">
@@ -75,8 +75,8 @@ const feedback = computed(() => {
           <ToneButton :pitch="card" :compact="!showDetails" :disabled="micActive" />
         </div>
         <div class="finger-diagram" role="img" :aria-label="describeFingering(card.holes)">
-          <div class="hole-labels" aria-hidden="true"><span>Blow</span><span v-for="hole in 8" :key="hole">{{ hole }}</span></div>
-          <div class="flute-track" aria-hidden="true">
+          <div class="hole-labels" :style="{gridTemplateColumns: 'repeat('+(card.holes.length+1)+',minmax(0,1fr))'}" aria-hidden="true"><span>Blow</span><span v-for="hole in card.holes.length" :key="hole">{{ hole }}</span></div>
+          <div class="flute-track" :style="{gridTemplateColumns: 'repeat('+(card.holes.length+1)+',minmax(0,1fr))'}" aria-hidden="true">
             <span class="mouth-hole"></span>
             <span v-for="(state, index) in card.holes" :key="index" class="finger-hole" :class="state"></span>
           </div>
@@ -94,7 +94,8 @@ const feedback = computed(() => {
         </div>
       </article>
     </div>
-    <details class="fingering-sources">
+    <details v-if="bansuri" class="fingering-sources"><summary>About bansuri reference fingerings</summary><p>Count six main finger holes from the blowing hole. Leave any optional seventh tuning hole open for these reference patterns. Half-hole coverage varies by flute. Pa and higher notes use a higher acoustic resonance: focus on a narrow, faster air stream, not force. <a href="https://www.anubodh.com/fingering-charts.php" target="_blank" rel="noopener noreferrer">Anubodh fingering charts</a>.</p></details>
+    <details v-else class="fingering-sources">
       <summary>About these reference fingerings</summary>
       <p>Half-hole symbols are approximate and do not specify an exact amount of coverage. For Ma and the following notes, the flute may use a higher acoustic resonance; if you hear a lower octave, adjust the angle and speed of your air stream gently rather than blowing forcefully. The Carnatic swara register remains relative to {{ sa.name }} Sa.</p>
       <p><template v-if="sameScale(scale,defaultScale)">Only Sa and R₂ use fingerings you reported for F5. Other patterns are teaching references to try and confirm.</template><template v-else>All fingerings for this scale are teaching references to try and confirm on your flute.</template> Hole count is assumed to be eight; individual flutes and schools differ, especially Ma and upper notes.</p>

@@ -2,15 +2,17 @@
 import { computed, ref, watch } from 'vue'
 import { describePitch } from './pitchDetector'
 import { useMicrophonePitch } from './useMicrophonePitch'
+import { hindustaniSwaras } from './instrument'
 import { noteAt } from './swaras'
 
-const props = defineProps<{ tonic: number; octave: number }>()
+const props = defineProps<{ tonic: number; octave: number; bansuri?:boolean }>()
 const emit = defineEmits<{ start: [] }>()
 const { state, frequency, message, diagnostics, start, stop } = useMicrophonePitch(() => emit('start'), true)
 const copied = ref(false)
 watch(state, value => { if (value === 'requesting') copied.value = false })
 const target = computed(() => noteAt(props.tonic, props.octave, 0))
 const result = computed(() => frequency.value === null ? null : describePitch(frequency.value, props.tonic, props.octave))
+const possibleSwaras=computed(()=>props.bansuri?hindustaniSwaras.filter(s=>s.offset===result.value?.position):result.value?.possibleSwaras??[])
 const tuning = computed(() => result.value === null ? 'Waiting for sound' : Math.abs(result.value.cents) <= 5 ? 'In tune' : result.value.cents < 0 ? 'A little flat' : 'A little sharp')
 async function copyDiagnostics() {
   try {
@@ -37,11 +39,11 @@ async function copyDiagnostics() {
         <span class="measured-frequency">{{ result ? result.frequency.toFixed(2) + ' Hz' : '— Hz' }}</span>
       </div>
       <div class="swara-reading">
-        <span class="reading-label">Possible Carnatic swaras</span>
+        <span class="reading-label">{{ bansuri?'Hindustani swara':'Possible Carnatic swaras' }}</span>
         <template v-if="result">
-          <div class="swara-pills"><span v-for="swara in result.possibleSwaras" :key="swara.symbol" :title="swara.name">{{ swara.symbol }}</span></div>
+          <div class="swara-pills"><span v-for="swara in possibleSwaras" :key="swara.symbol" :title="swara.name">{{ swara.symbol }}</span></div>
           <span class="register">{{ result.registerName }} register · Sa = {{ target.name }}</span>
-          <p v-if="result.possibleSwaras.length > 1" class="shared-explanation">Same pitch position; the raga determines the name.</p>
+          <p v-if="possibleSwaras.length > 1" class="shared-explanation">Same pitch position; the raga determines the name.</p>
         </template>
         <template v-else><strong class="no-swara">—</strong><span class="register">Sa = {{ target.name }}</span></template>
       </div>

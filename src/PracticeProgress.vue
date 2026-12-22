@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { scalePitch, type FluteScale } from './fluteScale'
-import { ragas } from './fingeringChart'
+import { ragas, instrumentRagas, isBansuriRaga } from './fingeringChart'
 import { basicExercises, exercises, readPracticeLog, isAttempt, entryTargets, practiceSettings, difficultyFor, deletePracticeEntry, attemptNotes, summarizeAttempt, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
 import { saraliExercises } from './sarali'
 import { summarizeProgress, filterPracticeLog } from './progress'
 
-const props=defineProps<{scale:FluteScale}>()
+const props=defineProps<{scale:FluteScale; bansuri?:boolean}>()
 const sa=computed(()=>scalePitch(props.scale))
 const log = ref(readPracticeLog({getItem:key=>localStorage.getItem(key)}))
 const raga = ref<PracticeRaga|'all'>('all')
 const exercise = ref<ExerciseId|'all'>('all')
-const entries = computed(()=>filterPracticeLog(log.value,raga.value,exercise.value,props.scale))
+const entries = computed(()=>filterPracticeLog(log.value.filter(e=>isBansuriRaga(e.raga)===!!props.bansuri),raga.value,exercise.value,props.scale))
 const completed = computed(()=>entries.value.filter((e):e is PracticeResult=>!isAttempt(e)))
 const totalTime = computed(()=>entries.value.reduce((sum,e)=>sum+e.durationMs,0))
 const selected = ref<PracticeLogEntry|null>(null)
@@ -36,7 +36,7 @@ function removeEntry(entry:PracticeLogEntry) {
   } catch { deletionMessage.value='Could not delete the log. Browser storage may be unavailable.' }
 }
 // Compare swaras only within one raga; never combine differently named pitches.
-const analysisRaga = computed<PracticeRaga>(()=>raga.value==='all' ? (completed.value[0]?.raga ?? entries.value[0]?.raga ?? 'shankarabharanam') : raga.value)
+const analysisRaga = computed<PracticeRaga>(()=>raga.value==='all' ? (completed.value[0]?.raga ?? entries.value[0]?.raga ?? (props.bansuri?'bilawal':'shankarabharanam')) : raga.value)
 const stats = computed(()=>summarizeProgress(completed.value,analysisRaga.value,exercise.value,props.scale))
 const x = (i:number)=>stats.value.recent.length===1?362:42+i*640/(stats.value.recent.length-1)
 const y = (p:number)=>174-p*1.5
@@ -46,8 +46,8 @@ const y = (p:number)=>174-p*1.5
   <section class="progress-page">
     <p class="fine scale-history">Showing practice logs for {{ sa.name }} Sa. Change Flute Sa above to see logs for another scale.</p>
     <div class="filters">
-      <label>Raga<select v-model="raga"><option value="all">All ragas</option><option v-for="item in ragas.filter(r=>r.id!=='all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
+      <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga"><option value="all">{{ bansuri?'All thaats':'All ragas' }}</option><option v-for="item in instrumentRagas(!!bansuri).filter(r=>r.id!=='all'&&r.id!=='bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup v-if="!bansuri" label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
     </div>
     <div class="summary-grid">
       <div><small>Practice attempts</small><strong>{{ entries.length }}</strong></div>

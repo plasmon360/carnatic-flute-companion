@@ -6,13 +6,13 @@ import SwaraLadder from './SwaraLadder.vue'
 import PracticeCamera from './PracticeCamera.vue'
 import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
-import { describeFingering, ragas, matchFingeringPitch, fingeringCards } from './fingeringChart'
+import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
 import { basicExercises, exercises, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 
 const emit = defineEmits<{ change: [] }>()
-const props = defineProps<{ course?: 'sarali'; scale:FluteScale }>()
+const props = defineProps<{ course?: 'sarali'; scale:FluteScale; bansuri?:boolean }>()
 const sarali = props.course === 'sarali'
 const gameMode = ref(false)
 const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
@@ -20,9 +20,9 @@ const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
 const sa=computed(()=>scalePitch(props.scale))
-const scaleLog=computed(()=>log.value.filter(entry=>sameScale(entry.scale,props.scale)))
+const scaleLog=computed(()=>log.value.filter(entry=>sameScale(entry.scale,props.scale) && isBansuriRaga(entry.raga)===!!props.bansuri))
 const lastPractice = scaleLog.value.find(entry => choices.some(c=>c.id===entry.exercise))
-const raga = ref<PracticeRaga>(lastPractice?.raga ?? (sarali ? 'harikambhoji' : 'shankarabharanam'))
+const raga = ref<PracticeRaga>(lastPractice?.raga ?? (props.bansuri?'bilawal':sarali ? 'harikambhoji' : 'shankarabharanam'))
 const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
 function moveLesson(delta: number) { const next = choices[lessonIndex.value + delta]; if (next) exercise.value = next.id }
@@ -173,8 +173,8 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 <template>
   <section class="guided">
     <div class="setup">
-      <label>Raga<select v-model="raga" :disabled="active"><option v-for="item in ragas.filter(r => r.id !== 'all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise" :disabled="active"><option v-for="item in choices" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></select></label>
+      <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga" :disabled="active"><option v-for="item in instrumentRagas(!!bansuri).filter(r => r.id !== 'all' && r.id !== 'bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label>Exercise<select v-model="exercise" :disabled="active"><option v-for="item in choices" :key="item.id" :value="item.id">{{ bansuri?item.name.replace('Ri','Re'):item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></select></label>
       <label v-if="!sarali">Practice view<select v-model="gameMode" :disabled="active || previewing"><option :value="false">Standard</option><option :value="true">Kuromi’s Swara Ladder</option></select></label>
       <div class="setup-tonic"><small>My flute</small><strong>{{ sa.name }} Sa · {{ sa.frequency.toFixed(2) }} Hz</strong></div>
     </div>
@@ -213,8 +213,8 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
           <div class="section-top"><small>{{ previewing ? 'Listening to' : 'Target note' }}</small><ToneButton :pitch="target" :disabled="active || previewing" listen-label="Listen to note" /></div>
           <div class="note-big">{{ target.symbols[0] }} <span>{{ target.name }}</span></div>
           <small>{{ target.frequency.toFixed(2) }} Hz · {{ target.air === 'Normal' ? 'Normal air' : 'Try faster air' }}</small>
-          <div class="hole-labels"><span>Blow</span><span v-for="n in 8" :key="n">{{ n }}</span></div>
-          <div class="flute-track" role="img" :aria-label="describeFingering(target.holes)"><span class="mouth"></span><span v-for="(hole,i) in target.holes" :key="i" class="finger" :class="hole"></span></div>
+          <div class="hole-labels" :style="{gridTemplateColumns: 'repeat('+(target.holes.length+1)+',minmax(0,1fr))'}"><span>Blow</span><span v-for="n in target.holes.length" :key="n">{{ n }}</span></div>
+          <div class="flute-track" :style="{gridTemplateColumns: 'repeat('+(target.holes.length+1)+',minmax(0,1fr))'}" role="img" :aria-label="describeFingering(target.holes)"><span class="mouth"></span><span v-for="(hole,i) in target.holes" :key="i" class="finger" :class="hole"></span></div>
           <p class="fine">{{ describeFingering(target.holes) }} <span v-if="!target.reported">Reference fingering; verify on your flute.</span></p>
         </div>
         <div class="detector" :class="{ tuned: inTune && active && !release }">

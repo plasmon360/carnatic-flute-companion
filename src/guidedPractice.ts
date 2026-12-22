@@ -2,7 +2,7 @@ import { defaultScale, normalizeScale, type FluteScale } from './fluteScale.ts'
 import { fingeringCards, ragas, type RagaId } from './fingeringChart.ts'
 import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
-export type PracticeRaga = Exclude<RagaId, 'all'>
+export type PracticeRaga = Exclude<RagaId, 'all'|'bansuri-all'>
 export const basicExercises = [
   { id: 'sa', name: 'Steady Sa', degrees: [0] },
   { id: 'ma', name: 'Steady Ma', degrees: [3] },
@@ -145,7 +145,7 @@ export function isAttempt(entry: PracticeLogEntry): entry is PracticeAttempt {
 function parseLog(raw: string | null): PracticeLogEntry[] {
   const value = JSON.parse(raw ?? '[]')
   return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.durationMs) && x.durationMs >= 0 &&
-    exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id === x.raga) &&
+    exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id !== 'bansuri-all' && r.id === x.raga) &&
     (x.status === 'incomplete' ? typeof x.id === 'string' && Number.isInteger(x.completedNotes) &&
       Number.isInteger(x.totalNotes) && x.completedNotes >= 0 && x.completedNotes <= x.totalNotes && x.totalNotes > 0 :
       Number.isFinite(x.score) && Array.isArray(x.notes))) : []
