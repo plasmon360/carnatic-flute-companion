@@ -15,24 +15,30 @@ export function summarizeLongNote(samples: readonly LongNoteSample[], durationMs
   const pitch = voiced.map(s => s.cents!)
   const levels = voiced.map(s => s.dbfs)
   let voicedMs = 0, inTuneMs = 0, current = 0, longest = 0
+  let voicedRun=0, longestVoicedMs=0
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i]
     const next = Math.min(durationMs, samples[i+1]?.at ?? durationMs)
     const span = Math.max(0, next - s.at)
     const observed = Math.min(span, maxFrameGapMs)
-    if (s.cents !== null) voicedMs += observed
+    if (s.cents !== null) {
+      voicedMs += observed
+      voicedRun += observed
+      longestVoicedMs=Math.max(longestVoicedMs,voicedRun)
+    } else voicedRun=0
     if (s.cents !== null && Math.abs(s.cents) <= inTuneCents) {
       inTuneMs += observed
       current += observed
       longest = Math.max(longest, current)
     } else current = 0
-    if (span > maxFrameGapMs) current = 0
+    if (span > maxFrameGapMs) {current = 0;voicedRun=0}
   }
   return {
     durationMs,
     voicedMs,
     inTuneMs,
     longestInTuneMs: longest,
+    longestVoicedMs,
     pitchMeanCents: pitch.length ? mean(pitch) : null,
     pitchSdCents: sd(pitch),
     levelSdDb: sd(levels),

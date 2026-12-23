@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { listSessions, deleteSession, type PracticeSession } from './longNoteSessions'
 import { sessionAnalytics } from './longNoteScore'
+import LongNoteProgress from './LongNoteProgress.vue'
 
 const props=defineProps<{ revision:number; live:boolean }>()
 const sessions=shallowRef<PracticeSession[]>([])
@@ -11,7 +12,6 @@ const audioUrl=ref('')
 const selected=computed(()=>sessions.value.find(s=>s.id===selectedId.value))
 const summaries=computed(()=>sessions.value.map(s=>({session:s,...sessionAnalytics(s.attempts,s.targetMs)})))
 const details=computed(()=>summaries.value.find(s=>s.session.id===selectedId.value))
-const trend=computed(()=>summaries.value.filter(s=>selected.value && s.session.instrument===selected.value.instrument && Math.abs(s.session.frequency-selected.value.frequency)<0.01 && s.session.targetMs===selected.value.targetMs && s.average!==null).slice(0,8).reverse())
 const date=(n:number)=>new Date(n).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})
 const fmt=(n:number|null,unit:string)=>n===null?'—':n.toFixed(1)+unit
 let generation=0
@@ -48,6 +48,7 @@ const downloadName=computed(()=>{const mime=selected.value?.audio?.type??'';cons
           <option v-for="s in summaries" :key="s.session.id" :value="s.session.id">{{ date(s.session.startedAt) }} · {{ s.session.note }} · {{ s.session.targetMs/1000 }}s · {{ s.average===null?'Partial':s.average+'/100' }}</option>
         </select>
       </label>
+      <LongNoteProgress v-if="selected" :sessions="sessions" :selected="selected" />
       <template v-if="selected&&details">
         <div class="session-stats">
           <article><span>Average score</span><strong>{{ details.average??'—' }}<small>/100</small></strong></article>
@@ -57,12 +58,6 @@ const downloadName=computed(()=>{const mime=selected.value?.audio?.type??'';cons
         </div>
         <div v-if="audioUrl" class="audio"><label>Session recording (includes breaks)</label><audio :src="audioUrl" controls preload="metadata"></audio><a :href="audioUrl" :download="downloadName">Download audio</a></div>
         <p v-else-if="!live">No audio recording for this session.</p>
-        <div v-if="trend.length" class="trend">
-          <h3>Progress · same note and hold duration</h3>
-          <div class="trend-row" v-for="item in trend" :key="item.session.id">
-            <span>{{ new Date(item.session.startedAt).toLocaleDateString() }}</span><progress :value="item.average??0" max="100" :aria-label="'Session score '+item.average"></progress><strong>{{ item.average }}/100</strong>
-          </div>
-        </div>
         <div class="table-scroll"><table>
           <thead><tr><th>Hold</th><th>Score</th><th>In tune</th><th>Pitch SD</th><th>Level SD</th><th>Coverage</th></tr></thead>
           <tbody><tr v-for="row in details.rows" :key="row.id"><td>{{ row.id }}{{row.complete?'':' (partial)'}}</td><td><strong>{{ row.score }}</strong></td><td>{{ row.accuracy.toFixed(0) }}%</td><td>{{ fmt(row.pitchSdCents,'¢') }}</td><td>{{ fmt(row.levelSdDb,' dB') }}</td><td>{{ row.coverage.toFixed(0) }}%</td></tr></tbody>
