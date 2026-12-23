@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
+import TanpuraDrone from './TanpuraDrone.vue'
 import PitchDetector from './PitchDetector.vue'
 import MyFlute from './MyFlute.vue'
 import FingeringChart from './FingeringChart.vue'
@@ -143,6 +144,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
         <p v-else-if="!['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson)" class="audio-hint">Use the play buttons beside notes to hear them.</p>
       </div>
+      <TanpuraDrone :flute-scale="fluteScale" />
       <p v-if="audioError && activeLesson !== 'pitch-detector' && activeLesson !== 'progress'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
         <div class="sound-example">
