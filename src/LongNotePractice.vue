@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import ToneButton from './ToneButton.vue'
+import LongNoteSessionHistory from './LongNoteSessionHistory.vue'
+import { evaluateHold } from './longNoteScore'
+import { recordSessionAudio, saveSession, type PracticeSession } from './longNoteSessions'
 import { scalePitch, type FluteScale } from './fluteScale'
 import { useMicrophonePitch } from './useMicrophonePitch'
 import { summarizeLongNote, inTuneCents, maxFrameGapMs, type LongNoteSample } from './longNote'
@@ -20,6 +23,41 @@ const samples = ref<LongNoteSample[]>([])
 const elapsed = ref(0)
 const finished = ref(false)
 let series: LongNoteSeries | null = null
+let draft:PracticeSession|null=null
+let recorder:ReturnType<typeof recordSessionAudio>|null=null
+const recordAudio=ref(true)
+const recording=ref(false)
+const saving=ref(false)
+const saveMessage=ref('')
+const revision=ref(0)
+const quality=computed(()=>evaluateHold(displaySamples.value,displayElapsed.value,goal.value*1000))
+const scoreLabel=computed(()=>quality.value.score>=90?'Very steady':quality.value.score>=75?'Steady':quality.value.score>=50?'Developing':'Keep practicing')
+function onListening(stream:MediaStream){
+  if(!draft||!recordAudio.value)return
+  try{recorder=recordSessionAudio(stream);recording.value=true}
+  catch{saveMessage.value='Audio recording unavailable; analytics will still be saved.'}
+}
+async function persist(){
+  const session=draft
+  if(!session)return
+  draft=null
+  const audioRecorder=recorder
+  recorder=null
+  recording.value=false
+  session.endedAt=Date.now()
+  saving.value=true
+  try{
+    if(audioRecorder){
+      try{session.audio=await audioRecorder.stop()}catch{session.audio=null}
+    }
+    if(session.attempts.length){
+      await saveSession(session)
+      revision.value++
+      saveMessage.value=session.audio?'Session and audio saved on this device.':'Session analytics saved on this device (no audio).'
+    }else saveMessage.value='No hold recorded; session not saved.'
+  }catch{saveMessage.value='Could not save session. Browser storage may be full or unavailable.'}
+  finally{saving.value=false}
+}
 
 const choices = computed(() => [
   [-5,'Lower Pa'],[-3,'Lower Dha'],[-1,'Lower Ni'],
@@ -76,6 +114,7 @@ function finish(now=performance.now()) {
   series?.stop(now)
   sync()
   stop()
+  void persist()
 }
 function onSample(frequency:number|null,now:number,dbfs:number) {
   const cents=frequency && Number.isFinite(frequency) && frequency>0
@@ -83,10 +122,11 @@ function onSample(frequency:number|null,now:number,dbfs:number) {
   if (!series) return
   series.sample(cents,now,dbfs)
   sync()
-  if (series.phase==='done') stop()
+  if (series.phase==='done') {stop();void persist()}
 }
-const {state,message,start,stop,frequency}=useMicrophonePitch(()=>emit('start'),false,onSample)
+const {state,message,start,stop,frequency}=useMicrophonePitch(()=>emit('start'),false,onSample,onListening)
 function reset() {
+  if(draft) finish()
   series=null
   stop()
   samples.value=[]
@@ -99,7 +139,9 @@ function reset() {
 }
 function begin() {
   reset()
-  series=new LongNoteSeries(goal.value*1000,repetitions.value)
+  saveMessage.value=''
+  draft={id:crypto.randomUUID(),startedAt:Date.now(),endedAt:0,instrument:props.bansuri?'Bansuri':'Carnatic flute',note:target.value.name,frequency:target.value.frequency,targetMs:goal.value*1000,repetitions:repetitions.value,attempts:[],audio:null}
+  series=new LongNoteSeries(goal.value*1000,repetitions.value,attempt=>draft?.attempts.push(attempt))
   void start()
 }
 watch(goal,v=>{ if ((v===5||v===6||v===10)&&repetitions.value===1) repetitions.value=5 })
@@ -108,8 +150,10 @@ watch(state,value=>{
   if((value==='error'||value==='idle')&&series&&series.phase!=='done') {
     series.stop(performance.now())
     sync()
+    void persist()
   }
 })
+onBeforeUnmount(()=>{if(draft)finish()})
 const currentCents = computed(()=>frequency.value===null?null:1200*Math.log2(frequency.value/target.value.frequency))
 const status=computed(()=>{
   if (state.value==='error') return message.value
@@ -130,12 +174,23 @@ const status=computed(()=>{
       <label>Repetitions <select v-model.number="repetitions" :disabled="live"><option v-for="count in [1,3,5,10,20,0]" :key="count" :value="count">{{ count===0?'Until stopped':count }}</option></select></label>
       <div class="reference-note"><strong>{{ target.name }} · {{ target.frequency.toFixed(2) }} Hz</strong><ToneButton v-if="!live" :pitch="target" compact /></div>
       <button v-if="live" class="long-button secondary" type="button" @click="finish()">End session</button>
-      <button v-else class="long-button" type="button" @click="begin">{{ finished ? 'New session' : 'Start practice' }}</button>
+      <button v-else class="long-button" type="button" :disabled="saving" @click="begin">{{ finished ? 'New session' : 'Start practice' }}</button>
     </div>
+    <div class="record-options"><label><input v-model="recordAudio" type="checkbox" :disabled="live||saving"> Save session audio</label><span v-if="recording" class="recording-label">● Recording microphone locally</span><span v-else-if="saving">Saving session…</span><span v-else-if="saveMessage" role="status">{{ saveMessage }}</span></div>
     <div class="record-status">
       <span :class="{ warning:state==='error' }" role="status">{{ status }}</span>
       <strong>{{ (elapsed/1000).toFixed(1) }} / {{ goal }} s · {{ completed }}{{ repetitions ? ' / '+repetitions : '' }} completed</strong>
       <progress :value="elapsed" :max="goal*1000" aria-label="Recording progress"></progress>
+    </div>
+    <div v-if="haveData" class="quality">
+      <div class="quality-main"><span>{{ capturing?'Provisional hold score':'Hold score' }}</span><strong>{{ quality.score }}<small>/100</small></strong><span>{{ capturing?'Updates as you play':scoreLabel }}</span></div>
+      <div class="quality-breakdown">
+        <label>Pitch accuracy <strong>{{ quality.accuracy.toFixed(0) }}%</strong><progress :value="quality.accuracy" max="100"></progress></label>
+        <label>Pitch steadiness <strong>{{ quality.pitch.toFixed(0) }}%</strong><progress :value="quality.pitch" max="100"></progress></label>
+        <label>Volume steadiness <strong>{{ quality.amplitude.toFixed(0) }}%</strong><progress :value="quality.amplitude" max="100"></progress></label>
+        <label>Hold coverage <strong>{{ quality.coverage.toFixed(0) }}%</strong><progress :value="quality.coverage" max="100"></progress></label>
+      </div>
+      <details><summary>How the score works</summary><p>40% pitch accuracy (within ±25¢), 25% pitch steadiness, 20% volume steadiness, and 15% hold coverage. The three quality metrics are weighted by detected tone coverage, so a short burst cannot earn a perfect score. Steadiness scores fall as pitch SD exceeds 25¢ or level SD exceeds 3 dB. These are practice heuristics, not a measure of musical expression or calibrated breath control.</p></details>
     </div>
     <div class="readouts">
       <article><span>{{ live ? 'Pitch error now' : 'Last pitch error' }}</span><strong>{{ signed(live ? currentCents : latest?.cents ?? null) }}</strong><small>0¢ is the target</small></article>
@@ -176,10 +231,11 @@ const status=computed(()=>{
     <div v-if="attempts.length" class="history">
       <div class="plot-heading"><h2>Repetitions</h2><small>{{ live ? 'Review available after ending the session' : 'Select a repetition to review its chart' }} · Last {{ attempts.length }} shown</small></div>
       <button v-for="attempt in attempts" :key="attempt.id" type="button" :disabled="live" :class="{chosen: viewId===attempt.id || (viewId===null && !capturing && attempt.id===attempts.at(-1)?.id)}" @click="viewId=attempt.id">
-        <strong>#{{ attempt.id }}</strong><span>{{ (attempt.durationMs/1000).toFixed(1) }} s{{ attempt.complete?'':' · Partial' }}</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).pitchSdCents,'¢') }} pitch SD</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).levelSdDb,' dB') }} level SD</span>
+        <strong>#{{ attempt.id }}</strong><span>{{ (attempt.durationMs/1000).toFixed(1) }} s{{ attempt.complete?'':' · Partial' }}</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).pitchSdCents,'¢') }} pitch SD</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).levelSdDb,' dB') }} level SD</span><span><strong>{{ evaluateHold(attempt.samples,attempt.durationMs,goal*1000).score }}</strong>/100</span>
       </button>
     </div>
-    <p class="long-hint">Use headphones for the tanpura, keep the microphone position fixed, and stop when you need a breath. Audio stays on your device; only live pitch and level estimates are shown, not recorded audio.</p>
+    <LongNoteSessionHistory :revision="revision" :live="live||saving" />
+    <p class="long-hint">Use headphones for the tanpura, keep the microphone position fixed, and stop when you need a breath. Session measurements and optional audio are saved in this browser when you end or complete a session. Audio includes breathing breaks.</p>
   </section>
 </template>
 
@@ -206,6 +262,7 @@ const status=computed(()=>{
 .plot svg{width:100%;display:block;overflow:visible;font-size:12px;fill:#536c66;margin:8px 0}
 .legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;margin-top:9px;color:#405a56}.legend span{display:flex;align-items:center;gap:6px}.legend span:before{content:'';width:18px;height:3px;border-radius:2px;background:#126c60}.legend .level-key:before{background:#526ea6}.legend .band-key:before{height:10px;background:#dceee6;border:1px solid #a8cdbc}
 .history{display:grid;gap:6px}.history h2{font-size:17px;margin:0;color:#243c38}.history small{color:var(--muted);font-size:12px}.history button{display:grid;grid-template-columns:36px 1fr 1fr 1fr;gap:8px;align-items:center;text-align:left;padding:10px;border:1px solid var(--line);background:white;border-radius:6px;font:inherit;font-size:13px;color:#345751}.history button.chosen{border-color:var(--teal);background:#f1f8f5}.history button:disabled{cursor:default}
+.record-options{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--muted)}.record-options label{display:flex;align-items:center;gap:7px}.record-options input{accent-color:var(--teal)}.recording-label{color:#a52b23}.quality{display:grid;grid-template-columns:135px 1fr;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f5f8f7}.quality-main{display:grid;align-content:center;gap:4px}.quality-main span{font-size:12px;color:var(--muted)}.quality-main strong{font-size:36px;color:var(--teal);line-height:1.1}.quality-main small{font-size:15px;color:var(--muted)}.quality-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.quality-breakdown label{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:12px;color:#405a56}.quality-breakdown progress{grid-column:1/-1;width:100%;height:7px;accent-color:var(--teal)}.quality details{grid-column:1/-1;font-size:12px;color:var(--muted)}.quality details p{margin:7px 0 0;line-height:1.5}.history button{grid-template-columns:36px 1fr 1fr 1fr 56px}.long-button:disabled{opacity:.6}@media(max-width:480px){.quality{grid-template-columns:1fr}.history button{grid-template-columns:30px 1fr 1fr;gap:5px}}
 .summary{display:flex;flex-wrap:wrap;gap:12px 22px;font-size:14px;color:var(--muted)}
 .summary strong{color:var(--teal)}
 @media(max-width:670px){.long-note{padding:12px;gap:14px}.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.plot{padding:8px}.plot svg{font-size:16px}.long-button{margin-left:0}.long-toolbar label{flex:1;min-width:125px}}

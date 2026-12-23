@@ -19,14 +19,18 @@ export class LongNoteSeries {
   private lastAt: number | null = null
   readonly durationMs: number
   readonly repetitions: number
-  constructor(durationMs: number, repetitions: number) {
+  private onArchive?: (attempt:HoldAttempt)=>void
+  constructor(durationMs: number, repetitions: number, onArchive?: (attempt:HoldAttempt)=>void) {
+    this.onArchive=onArchive
     this.durationMs = durationMs
     this.repetitions = repetitions
   }
   private archive(complete: boolean) {
     if (!this.samples.length) return
     const id = this.completed + 1
-    this.attempts = [...this.attempts, { id, samples: [...this.samples], durationMs: this.elapsed, complete }].slice(-20)
+    const attempt={id,samples:[...this.samples],durationMs:this.elapsed,complete}
+    this.attempts = [...this.attempts, attempt].slice(-20)
+    this.onArchive?.(attempt)
     if (complete) this.completed++
     this.started = null
   }
