@@ -5,7 +5,7 @@ import { LongNoteSeries } from '../src/longNoteRepeat.ts'
 function frames(s:LongNoteSeries,from:number,to:number,cents:number|null) {
   for(let t=from;t<=to;t+=100) s.sample(cents,t,-40)
 }
-for (const seconds of [6,10]) {
+for (const seconds of [5,6,10]) {
   test(`${seconds}s repetitions wait for release and restart on next target`,()=>{
     const s=new LongNoteSeries(seconds*1000,2)
     frames(s,0,500,null)

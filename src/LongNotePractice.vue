@@ -10,8 +10,8 @@ import { LongNoteSeries, type HoldPhase, type HoldAttempt } from './longNoteRepe
 const props = defineProps<{ scale: FluteScale; bansuri?: boolean }>()
 const emit = defineEmits<{ start: [] }>()
 const offset = ref(0)
-const goal = ref(60)
-const repetitions = ref(1)
+const goal = ref(5)
+const repetitions = ref(5)
 const phase = ref<HoldPhase>('ready')
 const completed = ref(0)
 const attempts = ref<HoldAttempt[]>([])
@@ -102,7 +102,7 @@ function begin() {
   series=new LongNoteSeries(goal.value*1000,repetitions.value)
   void start()
 }
-watch(goal,v=>{ if ((v===6||v===10)&&repetitions.value===1) repetitions.value=5 })
+watch(goal,v=>{ if ((v===5||v===6||v===10)&&repetitions.value===1) repetitions.value=5 })
 watch([offset,goal,repetitions,()=>props.scale],reset)
 watch(state,value=>{
   if((value==='error'||value==='idle')&&series&&series.phase!=='done') {
