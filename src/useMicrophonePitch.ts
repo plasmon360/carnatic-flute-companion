@@ -1,33 +1,44 @@
-import { onUnmounted, ref } from 'vue'
-import { detectPitch } from './pitchDetector'
+import { computed, inject, onUnmounted, ref, shallowRef, watch, type InjectionKey } from 'vue'
+import { detectPitch } from './pitchDetector.ts'
 
-export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number, levelDbfs: number) => void, onListening?: (stream: MediaStream) => void) {
+export type MicrophoneFrame = { frequency: number | null; timestamp: number; levelDbfs: number }
+// App owns the single stream and analysis loop for the entire site.
+export function createMicrophonePitch(onStart: () => void) {
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
   const frequency = ref<number | null>(null)
   const message = ref('')
   const diagnostics = ref('')
-  let stream: MediaStream | undefined
+  const stream = shallowRef<MediaStream | undefined>(undefined)
+  const frame = shallowRef<MicrophoneFrame | null>(null)
+  let diagnosticsUsers = 0
+  function requestDiagnostics() {
+    diagnosticsUsers++
+    return () => { diagnosticsUsers = Math.max(0, diagnosticsUsers - 1) }
+  }
   let context: AudioContext | undefined
   let timer: ReturnType<typeof setInterval> | undefined
   let session = 0
 
-  function stop() {
+  function shutdown(nextState: 'idle' | 'error' = 'idle', error = '') {
     session++
     if (timer !== undefined) clearInterval(timer)
     timer = undefined
-    stream?.getTracks().forEach(track => track.stop())
-    stream = undefined
+    // Notify active exercises before releasing the stream so they can save and stop recording.
+    message.value = error
+    state.value = nextState
+    stream.value?.getTracks().forEach(track => track.stop())
+    stream.value = undefined
     if (context && context.state !== 'closed') void context.close().catch(() => {})
     context = undefined
     frequency.value = null
-    state.value = 'idle'
-    message.value = ''
+    frame.value = null
+    diagnostics.value = ''
   }
+  function stop() { shutdown() }
   async function start() {
     if (state.value === 'listening' || state.value === 'requesting') return
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
-      state.value = 'error'
-      message.value = 'The microphone requires a supported browser and a secure (HTTPS) or localhost page.'
+      shutdown('error', 'The microphone requires a supported browser and a secure (HTTPS) or localhost page.')
       return
     }
     onStart()
@@ -48,7 +59,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         localStream.getTracks().forEach(track => track.stop())
         return
       }
-      stream = localStream
+      stream.value = localStream
       await resume
       if (id !== session) return
       if (localContext.state !== 'running') throw new Error('Audio unavailable')
@@ -62,13 +73,10 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
       const spectrum = new Float32Array(analyser.frequencyBinCount)
       let recent: number[] = []
       state.value = 'listening'
-      onListening?.(localStream)
       for (const track of localStream.getAudioTracks()) {
         track.addEventListener('ended', () => {
           if (id !== session) return
-          stop()
-          state.value = 'error'
-          message.value = 'Your microphone stopped. Click Start microphone to reconnect.'
+          shutdown('error', 'Your microphone stopped. Use the microphone control in the header to reconnect.')
         }, { once: true })
       }
       timer = setInterval(() => {
@@ -84,7 +92,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         if (!estimate) {
           recent = []
           frequency.value = null
-          onSample?.(null, performance.now(), levelDbfs)
+          frame.value = { frequency: null, timestamp: performance.now(), levelDbfs }
           return
         }
         const last = recent.at(-1)
@@ -93,10 +101,10 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         if (recent.length > 3) recent.shift()
         const sorted = [...recent].sort((a, b) => a - b)
         frequency.value = sorted[Math.floor(sorted.length / 2)]
-        onSample?.(estimate.frequency, performance.now(), levelDbfs)
+        frame.value = { frequency: estimate.frequency, timestamp: performance.now(), levelDbfs }
         if (id !== session) return
         // Keep the last stable reading available after the note ends.
-        if (!includeDiagnostics || recent.length < 3) return
+        if (diagnosticsUsers === 0 || recent.length < 3) return
         analyser.getFloatFrequencyData(spectrum)
         const step = localContext.sampleRate / analyser.fftSize
         const peaks: { frequency: number; db: number }[] = []
@@ -128,16 +136,67 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
       }, 100)
     } catch (error) {
       if (id !== session) return
-      stop()
-      state.value = 'error'
       const name = typeof error === 'object' && error !== null && 'name' in error ? String(error.name) : ''
-      message.value = name === 'NotAllowedError' || name === 'SecurityError'
+      shutdown('error', name === 'NotAllowedError' || name === 'SecurityError'
         ? 'Microphone permission was denied. Allow it in your browser and try again.'
         : name === 'NotFoundError'
           ? 'No microphone was found. Connect or enable one and try again.'
-          : 'Could not start the microphone. Check its availability and try again.'
+          : 'Could not start the microphone. Check its availability and try again.')
     }
   }
+  return { state, frequency, message, diagnostics, start, stop, frame, stream, requestDiagnostics }
+}
+
+export const microphoneKey: InjectionKey<ReturnType<typeof createMicrophonePitch>> = Symbol('site-microphone')
+
+/** Passive views show the shared pitch immediately, without owning the microphone. */
+export function useSiteMicrophone(includeDiagnostics = false) {
+  const mic = inject(microphoneKey)
+  if (!mic) throw new Error('Missing site microphone provider')
+  if (includeDiagnostics) onUnmounted(mic.requestDiagnostics())
+  return mic
+}
+
+/** An exercise explicitly subscribes to measurements; ending it only detaches
+ * the exercise. The header is the only control that stops the shared input. */
+export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number, levelDbfs: number) => void, onListening?: (stream: MediaStream) => void) {
+  const mic = useSiteMicrophone(includeDiagnostics)
+  const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
+  const active = ref(false)
+  const message = ref('')
+  const frequency = computed(() => active.value && state.value === 'listening' ? mic.frequency.value : null)
+  function sync() {
+    if (!active.value) return
+    const next = mic.state.value
+    const previous = state.value
+    message.value = mic.message.value
+    if (next === 'idle' || next === 'error') active.value = false
+    state.value = next
+    if (next === 'listening' && previous !== 'listening' && mic.stream.value) onListening?.(mic.stream.value)
+  }
+  watch(mic.state, sync, { flush: 'sync' })
+  watch(mic.frame, value => {
+    if (value && active.value && state.value === 'listening') {
+      onSample?.(value.frequency, value.timestamp, value.levelDbfs)
+    }
+  }, { flush: 'sync' })
+  async function start() {
+    if (active.value) return
+    onStart()
+    active.value = true
+    state.value = 'requesting'
+    message.value = ''
+    if (mic.state.value === 'listening') sync()
+    else {
+      await mic.start()
+      sync()
+    }
+  }
+  function stop() {
+    active.value = false
+    state.value = 'idle'
+    message.value = ''
+  }
   onUnmounted(stop)
-  return { state, frequency, message, diagnostics, start, stop }
+  return { state, frequency, message, diagnostics: mic.diagnostics, start, stop }
 }

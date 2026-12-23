@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
 import TanpuraDrone from './TanpuraDrone.vue'
+import { createMicrophonePitch, microphoneKey } from './useMicrophonePitch'
 import PitchDetector from './PitchDetector.vue'
 import LongNotePractice from './LongNotePractice.vue'
 import MyFlute from './MyFlute.vue'
@@ -19,6 +20,11 @@ const volume = ref(60)
 const toneControls = createToneControls(new TonePlayer(), toneSound, volume)
 const { playing, playingName, audioError, stop: stopTone } = toneControls
 provide(toneKey, toneControls)
+const microphone = createMicrophonePitch(stopTone)
+provide(microphoneKey, microphone)
+const { state: micState, message: micMessage, start: startMic, stop: stopMic } = microphone
+onMounted(() => window.addEventListener('pagehide', stopMic))
+onUnmounted(() => { window.removeEventListener('pagehide', stopMic); stopMic() })
 watch([toneSound, volume], stopTone)
 onUnmounted(stopTone)
 const storage={getItem:(key:string)=>localStorage.getItem(key)}
@@ -119,7 +125,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span>Indian Flute <strong>Companion</strong></span>
     </a>
-    <div class="header-settings"><label class="instrument-picker">Instrument <select :value="instrument" @change="switchInstrument(($event.target as HTMLSelectElement).value as Instrument)"><option value="bansuri">Hindustani bansuri</option><option value="venu">Carnatic venu</option></select></label><div class="instrument global-scale"><label for="global-sa">Flute Sa</label><select id="global-sa" v-model="selectedScale"><optgroup v-for="group in scaleOptions" :key="group.octave" :label="'Octave '+group.octave"><option v-for="option in group.options" :key="option.id" :value="option.id">{{ option.scale.tonic===8?'G♯/A♭'+option.scale.octave:option.name }}</option></optgroup></select><span>{{ exampleSa.frequency.toFixed(2) }} Hz</span></div></div>
+    <div class="header-settings"><label class="instrument-picker">Instrument <select :value="instrument" @change="switchInstrument(($event.target as HTMLSelectElement).value as Instrument)"><option value="bansuri">Hindustani bansuri</option><option value="venu">Carnatic venu</option></select></label><div class="instrument global-scale"><label for="global-sa">Flute Sa</label><select id="global-sa" v-model="selectedScale"><optgroup v-for="group in scaleOptions" :key="group.octave" :label="'Octave '+group.octave"><option v-for="option in group.options" :key="option.id" :value="option.id">{{ option.scale.tonic===8?'G♯/A♭'+option.scale.octave:option.name }}</option></optgroup></select><span>{{ exampleSa.frequency.toFixed(2) }} Hz</span></div><button type="button" class="global-mic" :class="{ 'mic-on': micState === 'listening' }" :aria-pressed="micState === 'listening'" @click="micState === 'listening' || micState === 'requesting' ? stopMic() : startMic()">{{ micState === 'listening' ? '● Mic on · Stop' : micState === 'requesting' ? 'Cancel mic' : 'Start microphone' }}</button></div>
   </header>
   <div class="layout">
     <aside class="sidebar">
@@ -146,6 +152,7 @@ watch([tonic, octave, activeLesson], stopTone)
         <div v-if="playing !== null" class="audio-now"><span aria-live="polite">Playing {{ playingName }}</span><button type="button" @click="stopTone">■ Stop</button></div>
         <p v-else-if="!['fingering-chart','guided-practice','sarali-varisai','progress'].includes(activeLesson)" class="audio-hint">Use the play buttons beside notes to hear them.</p>
       </div>
+      <p v-if="micState === 'error'" class="audio-error" role="alert">{{ micMessage }}</p>
       <TanpuraDrone :flute-scale="fluteScale" />
       <p v-if="audioError && activeLesson !== 'pitch-detector' && activeLesson !== 'progress'" class="audio-error" role="alert">{{ audioError }}</p>
       <section v-if="activeLesson === 'sound'" id="terms">
@@ -276,7 +283,7 @@ watch([tonic, octave, activeLesson], stopTone)
       <LongNotePractice v-if="activeLesson === 'long-note'" :scale="fluteScale" :key="instrument+'long-note-'+selectedScale" :bansuri="bansuri" @start="stopTone" />
       <GuidedPractice v-if="activeLesson === 'guided-practice'" :scale="fluteScale" :key="instrument+'guided-'+selectedScale" :bansuri="bansuri" @change="stopTone" />
       <GuidedPractice v-if="activeLesson === 'sarali-varisai'" :scale="fluteScale" :key="'sarali-'+selectedScale" course="sarali" @change="stopTone" />
-      <PitchDetector v-if="activeLesson === 'pitch-detector'"  :tonic="tonic" :octave="octave" :key="instrument+selectedScale" :bansuri="bansuri" @start="stopTone" />
+      <PitchDetector v-if="activeLesson === 'pitch-detector'"  :tonic="tonic" :octave="octave" :key="instrument+selectedScale" :bansuri="bansuri" />
       <nav class="lesson-pagination" aria-label="Continue learning">
         <a v-if="previousLesson" class="lesson-back" :href="'#' + previousLesson.id"><span>← Previous</span><strong>{{ previousLesson.title }}</strong></a>
         <span v-else></span>
@@ -301,6 +308,10 @@ watch([tonic, octave, activeLesson], stopTone)
 
 <style scoped>
 .header-settings{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.instrument-picker{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}.instrument-picker select{font:inherit;color:#203c39;background:white;border:1px solid #c9d9d4;border-radius:5px;padding:7px}
+.global-mic{font:inherit;font-size:13px;font-weight:650;color:white;background:var(--teal);border:1px solid var(--teal);border-radius:6px;padding:8px 11px;white-space:nowrap;cursor:pointer}.global-mic.mic-on{background:#e1f2eb;color:#17634f;border-color:#9fcbbb}
+@media(max-width:1100px){.header-settings{gap:6px}.global-mic{padding:7px 8px}.header-settings .global-scale>span{display:none}}
+@media(max-width:880px){.topbar{flex-wrap:wrap;height:auto;min-height:74px;padding-block:8px}.header-settings{gap:6px}}
+@media(min-width:761px) and (max-width:880px){.sidebar{top:106px;height:calc(100vh - 106px)}}
 @media(max-width:650px){.topbar{flex-wrap:wrap}.header-settings{width:100%;justify-content:flex-start;gap:6px}.instrument-picker{font-size:11px}}
 
 .terms-grid {

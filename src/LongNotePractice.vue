@@ -87,7 +87,7 @@ function begin() {
 }
 watch([offset,goal],reset)
 watch(state,value=>{
-  if(value==='error'&&started!==null) {
+  if((value==='error'||value==='idle')&&started!==null) {
     elapsed.value=Math.min(goal.value*1000,Math.max(elapsed.value,performance.now()-started))
     started=null
     finished.value=true
@@ -100,7 +100,7 @@ const status=computed(()=>{
   if (capturing.value) return 'Play the selected note and take breaks as needed. Pitch, level, and pauses are captured until the timer ends.'
   if (live.value) return 'Play '+target.value.name+' to begin recording automatically.'
   if (finished.value) return 'Attempt complete. Review pitch and amplitude below, then try again.'
-  return 'Listen to Sa if needed, then start the microphone and hold your chosen note.'
+  return 'Listen to Sa if needed, then start recording and hold your chosen note.'
 })
 </script>
 
@@ -110,8 +110,8 @@ const status=computed(()=>{
       <label>Target note <select v-model.number="offset" :disabled="live"><option v-for="note in choices" :key="note.offset" :value="note.offset">{{ note.label }} · {{ note.name }}</option></select></label>
       <label>Recording length <select v-model.number="goal" :disabled="live"><option v-for="duration in [5,8,10,15,20,30,45,60]" :key="duration" :value="duration">{{ duration }} seconds</option></select></label>
       <div class="reference-note"><strong>{{ target.name }} · {{ target.frequency.toFixed(2) }} Hz</strong><ToneButton v-if="!live" :pitch="target" compact /></div>
-      <button v-if="live" class="long-button secondary" type="button" @click="finish()">{{ haveData ? 'End attempt' : 'Cancel microphone' }}</button>
-      <button v-else class="long-button" type="button" @click="begin">{{ finished ? 'Try again' : 'Start microphone' }}</button>
+      <button v-if="live" class="long-button secondary" type="button" @click="finish()">{{ haveData ? 'End attempt' : 'Cancel attempt' }}</button>
+      <button v-else class="long-button" type="button" @click="begin">{{ finished ? 'Try again' : 'Start recording' }}</button>
     </div>
     <div class="record-status">
       <span :class="{ warning:state==='error' }" role="status">{{ status }}</span>

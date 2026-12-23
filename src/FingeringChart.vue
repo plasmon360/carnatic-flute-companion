@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import ToneButton from './ToneButton.vue'
 import { describeFingering, fingeringCards, matchFingeringPitch, practiceToleranceCents, instrumentRagas, type RagaId } from './fingeringChart'
 import { scalePitch, sameScale, defaultScale, type FluteScale } from './fluteScale'
-import { useMicrophonePitch } from './useMicrophonePitch'
+import { useSiteMicrophone } from './useMicrophonePitch'
 
 const props=defineProps<{scale:FluteScale; bansuri?:boolean}>()
 const emit = defineEmits<{ change: [] }>()
@@ -14,8 +14,7 @@ const cards = computed(() => fingeringCards(raga.value, includeUpperSa.value,pro
 const sa = computed(()=>scalePitch(props.scale))
 const upperSa=computed(()=>scalePitch(props.scale,12))
 watch([raga, includeUpperSa], () => emit('change'))
-const { state, frequency, message, start, stop } = useMicrophonePitch(() => emit('change'))
-const micActive = computed(() => state.value === 'listening' || state.value === 'requesting')
+const { state, frequency, message } = useSiteMicrophone()
 const reading = computed(() => matchFingeringPitch(frequency.value, raga.value, includeUpperSa.value,props.scale))
 const activeOffset = computed(() => reading.value?.card?.offset ?? null)
 const centsLabel = computed(() => reading.value ? (reading.value.cents > 0 ? '+' : '') + reading.value.cents.toFixed(1) + ' cents' : '')
@@ -23,8 +22,8 @@ const markerLeft = computed(() => 50 + Math.max(-50, Math.min(50, reading.value?
 const feedback = computed(() => {
   if (state.value === 'error') return message.value
   if (state.value === 'requesting') return 'Waiting for microphone permission…'
-  if (state.value !== 'listening') return 'Start the microphone, then play a steady note.'
-  if (!reading.value) return 'Play one steady note. Reference sounds paused.'
+  if (state.value !== 'listening') return 'Start the microphone in the header, then play a steady note.'
+  if (!reading.value) return 'Play one steady note. Use headphones for the tanpura.'
   if (reading.value.status === 'outside-scale') return 'This note is outside the selected raga.'
   if (reading.value.status === 'outside-register') return 'This note is outside the chart’s octave.'
   if (reading.value.status === 'upper-hidden') return 'Upper Sa detected. Turn on Include upper Sa to highlight its card.'
@@ -48,8 +47,6 @@ const feedback = computed(() => {
     <div class="live-practice" :class="{ 'live-active': state === 'listening' }">
       <div class="live-heading">
         <div class="live-title"><span class="mic-dot" :class="{ listening: state === 'listening' }"></span><strong>Live pitch</strong><span v-if="state === 'listening'" class="listening-label">Listening</span></div>
-        <button v-if="micActive" type="button" class="practice-mic mic-stop" @click="stop">{{ state === 'requesting' ? 'Cancel' : 'Stop microphone' }}</button>
-        <button v-else type="button" class="practice-mic" @click="start">Start microphone</button>
       </div>
       <div class="live-reading">
         <strong class="live-note">{{ reading?.nearest.name ?? '—' }}</strong>
@@ -72,7 +69,7 @@ const feedback = computed(() => {
       <article v-for="card in cards" :key="card.offset" class="finger-card" :class="{ reported: card.reported, detected: activeOffset === card.offset, accurate: activeOffset === card.offset && reading?.inTune, offpitch: activeOffset === card.offset && !reading?.inTune }">
         <div class="note-heading">
           <div><h2>{{ card.symbols.join(' / ') }}</h2><span>{{ card.name }} · {{ card.frequency.toFixed(2) }} Hz</span></div>
-          <ToneButton :pitch="card" :compact="!showDetails" :disabled="micActive" />
+          <ToneButton :pitch="card" :compact="!showDetails" />
         </div>
         <div class="finger-diagram" role="img" :aria-label="describeFingering(card.holes)">
           <div class="hole-labels" :style="{gridTemplateColumns: 'repeat('+(card.holes.length+1)+',minmax(0,1fr))'}" aria-hidden="true"><span>Blow</span><span v-for="hole in card.holes.length" :key="hole">{{ hole }}</span></div>

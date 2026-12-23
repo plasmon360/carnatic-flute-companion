@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { describePitch } from './pitchDetector'
-import { useMicrophonePitch } from './useMicrophonePitch'
+import { useSiteMicrophone } from './useMicrophonePitch'
 import { hindustaniSwaras } from './instrument'
 import { noteAt } from './swaras'
 
 const props = defineProps<{ tonic: number; octave: number; bansuri?:boolean }>()
-const emit = defineEmits<{ start: [] }>()
-const { state, frequency, message, diagnostics, start, stop } = useMicrophonePitch(() => emit('start'), true)
+const { state, frequency, message, diagnostics } = useSiteMicrophone(true)
 const copied = ref(false)
 watch(state, value => { if (value === 'requesting') copied.value = false })
 const target = computed(() => noteAt(props.tonic, props.octave, 0))
@@ -29,8 +28,7 @@ async function copyDiagnostics() {
     <div class="tuner-toolbar">
       <div class="tuner-settings"><strong>Flute Sa: {{ target.name }} · {{ target.frequency.toFixed(2) }} Hz</strong>
       </div>
-      <button v-if="state === 'listening' || state === 'requesting'" type="button" class="mic-button mic-stop" @click="stop">■ {{ state === 'requesting' ? 'Cancel' : 'Stop microphone' }}</button>
-      <button v-else type="button" class="mic-button" @click="start">Start microphone</button>
+      <span class="mic-status">{{ state === 'listening' ? 'Microphone on' : state === 'requesting' ? 'Connecting…' : 'Microphone off' }}</span>
     </div>
     <div class="tuner-display">
       <div class="pitch-reading">
@@ -58,7 +56,7 @@ async function copyDiagnostics() {
       </div>
     </div>
     <p v-if="state === 'error'" class="tuner-error" role="alert">{{ message }}</p>
-    <p v-else class="tuner-status" role="status">{{ state === 'requesting' ? 'Waiting for microphone permission…' : state === 'listening' ? (result ? 'Listening — hold the note steady.' : 'Listening — play one clear, sustained note.') : 'Click Start microphone, allow access, then play your flute.' }}</p>
+    <p v-else class="tuner-status" role="status">{{ state === 'requesting' ? 'Waiting for microphone permission…' : state === 'listening' ? (result ? 'Listening — hold the note steady.' : 'Listening — play one clear, sustained note.') : 'Use Start microphone in the header, then play your flute.' }}</p>
     <p class="tuner-note">Cents measure small differences in pitch. Negative means flat (too low), positive means sharp (too high). The reference assumes A4 = 440 Hz and equal temperament. The detector works best on a single steady note (80–2500 Hz); noise, breath, and gamakas may cause unstable readings.</p>
     <details class="tuner-diagnostics">
       <summary>Pitch troubleshooting</summary>
@@ -67,7 +65,7 @@ async function copyDiagnostics() {
       <button v-if="diagnostics" type="button" class="mic-button mic-stop" @click="copyDiagnostics">{{ copied ? 'Copied' : 'Copy diagnostics' }}</button>
       <p v-else class="tuner-note">Start the microphone and play a note to see the measurements.</p>
     </details>
-    <p class="tuner-note">Audio is processed on your device. It is not saved or uploaded. The microphone turns off when you leave this page.</p>
+    <p class="tuner-note">Audio is processed on your device. It is not saved or uploaded. The microphone stays on across lessons until you stop it in the header or leave the site.</p>
   </section>
 </template>
 
@@ -78,7 +76,7 @@ async function copyDiagnostics() {
 .tuner-settings label{display:grid;gap:6px;color:var(--muted);font-weight:650;font-size:12px}
 .tuner-settings select{background:white;border:1px solid #cbd8d4;border-radius:6px;padding:8px 12px;min-width:80px;color:#21352e;font:inherit;font-size:14px}
 .mic-button{background:var(--teal);color:white;border:1px solid var(--teal);border-radius:7px;padding:11px 15px;font:inherit;font-weight:650;font-size:14px;cursor:pointer}
-.mic-stop{color:var(--teal);background:white}
+.mic-stop{color:var(--teal);background:white}.mic-status{font-size:13px;color:var(--muted);font-weight:600}
 .tuner-display{background:#f5f8f7;border:1px solid #e2ebe8;border-radius:9px;padding:20px;display:grid;grid-template-columns:1fr 1.5fr;gap:20px}
 .pitch-reading,.swara-reading{display:flex;flex-direction:column;gap:8px;min-width:0}
 .reading-label{font-size:12px;color:var(--muted);font-weight:650}

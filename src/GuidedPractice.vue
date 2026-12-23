@@ -122,7 +122,7 @@ function reset() {
   index.value = 0; progress.value = 0; release.value = false; latest.value = null; result.value = null
 }
 function begin() { tone.stop(); reset(); savedNotice.value = ''; void start() }
-watch(state, value => { if (value === 'error') {cameraTools.value?.stopRecording();finishAttempt()} })
+watch(state, value => { if (value === 'error' || value === 'idle') {cameraTools.value?.stopRecording();finishAttempt()} }, { flush: 'sync' })
 const bpm = ref(60)
 const speed = ref(1)
 const clock = ref(performance.now())
