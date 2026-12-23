@@ -8,7 +8,8 @@ const selected = ref(scaleId(defaultSa))
 const scale = computed(() => scaleOptions.flatMap(g => g.options).find(o => o.id === selected.value)?.scale ?? defaultSa)
 const sa = computed(() => scalePitch(scale.value))
 const acoustic = computed(() => selected.value === scaleId(defaultSa))
-const droneOffset = computed(() => acoustic.value ? -24 : 0)
+const droneRegister = ref<'medium' | 'low'>('medium')
+const droneOffset = computed(() => acoustic.value ? (droneRegister.value === 'medium' ? -12 : -24) : 0)
 const droneSa = computed(() => scalePitch(scale.value, droneOffset.value))
 const pa = computed(() => scalePitch(scale.value, droneOffset.value - 5))
 const lowSa = computed(() => scalePitch(scale.value, droneOffset.value - 12))
@@ -32,6 +33,7 @@ const voices = new Set<AudioScheduledSourceNode>()
 type SampleBank = [AudioBuffer, AudioBuffer, AudioBuffer]
 let samplePromise: Promise<SampleBank> | undefined
 let activeSamples: SampleBank | undefined
+let activeSampleRate = 1
 
 // These are individual recorded string plucks, tuned to a lower G♯ drone.
 // Their natural decay is retained, and the scheduler controls timing only.
@@ -56,6 +58,8 @@ function pluckSample(buffer: AudioBuffer, at: number, accent: number) {
   const source = context.createBufferSource()
   const gain = context.createGain()
   source.buffer = buffer
+  // Raise the recorded pluck by one octave for medium register without changing the pluck schedule.
+  source.playbackRate.value = activeSampleRate
   gain.gain.value = 0.45 * accent
   source.connect(gain)
   gain.connect(master)
@@ -151,6 +155,7 @@ async function start() {
       const samples = await loadSamples(ctx)
       if (id !== generation) return
       activeSamples = samples
+      activeSampleRate = droneRegister.value === 'medium' ? 2 : 1
     } else {
       bodyWave ??= makeWave(ctx, [1, .52, .43, .23, .18, .12, .09, .08, .06])
       buzzWave ??= makeWave(ctx, [.12, .19, .24, .32, .33, .26, .22, .19, .14, .11, .09, .07])
@@ -177,7 +182,7 @@ async function start() {
 watch(volume, value => {
   if (context && master) master.gain.setTargetAtTime(value / 100, context.currentTime, 0.03)
 })
-watch(selected, () => {
+watch([selected, droneRegister], () => {
   if (playing.value || starting.value) { stop(); void start() }
 })
 onUnmounted(() => {
@@ -200,11 +205,17 @@ onUnmounted(() => {
           </optgroup>
         </select>
       </label>
+      <label v-if="acoustic">Drone register
+        <select v-model="droneRegister">
+          <option value="medium">Medium (G♯3)</option>
+          <option value="low">Low (G♯2)</option>
+        </select>
+      </label>
       <label>Volume <input v-model.number="volume" type="range" min="0" max="100" step="1" :aria-valuetext="volume + '%'"><output>{{ volume }}%</output></label>
       <label>Tempo <input v-model.number="tempo" type="range" min="24" max="96" step="2" :aria-valuetext="tempo + ' plucks per minute'"><output>{{ tempo }} plucks/min</output></label>
       <button v-if="selected !== scaleId(fluteScale)" class="match-scale" type="button" @click="selected = scaleId(fluteScale)">Match flute Sa ({{ pitchName(fluteScale) }})</button>
     </div>
-    <p class="tanpura-detail"><span>{{ acoustic ? 'Recorded strings' : 'Synthesized drone' }}: {{ formatPitch(pa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(lowSa.name) }}</span><span>Flute Sa {{ sa.frequency.toFixed(2) }} Hz</span><span v-if="acoustic">Drone Sa {{ droneSa.frequency.toFixed(2) }} Hz (two octaves lower)</span><span>Use headphones during microphone practice.</span><a v-if="acoustic" href="https://freesound.org/people/luckylittleraven/packs/23512/" target="_blank" rel="noopener noreferrer">Sample credits (CC0)</a></p>
+    <p class="tanpura-detail"><span>{{ acoustic ? 'Recorded strings' : 'Synthesized drone' }}: {{ formatPitch(pa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(lowSa.name) }}</span><span>Flute Sa {{ sa.frequency.toFixed(2) }} Hz</span><span v-if="acoustic">Drone Sa {{ droneSa.frequency.toFixed(2) }} Hz ({{ droneRegister === 'medium' ? 'one octave lower' : 'two octaves lower' }})</span><span>Use headphones during microphone practice.</span><a v-if="acoustic" href="https://freesound.org/people/luckylittleraven/packs/23512/" target="_blank" rel="noopener noreferrer">Sample credits (CC0)</a></p>
     <p v-if="error" class="tanpura-error" role="alert">{{ error }}</p>
   </section>
 </template>
