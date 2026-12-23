@@ -7,8 +7,14 @@ const defaultSa: FluteScale = { tonic: 8, octave: 4 }
 const selected = ref(scaleId(defaultSa))
 const scale = computed(() => scaleOptions.flatMap(g => g.options).find(o => o.id === selected.value)?.scale ?? defaultSa)
 const sa = computed(() => scalePitch(scale.value))
-const pa = computed(() => scalePitch(scale.value, -5))
-const lowSa = computed(() => scalePitch(scale.value, -12))
+const acoustic = computed(() => selected.value === scaleId(defaultSa))
+const droneOffset = computed(() => acoustic.value ? -24 : 0)
+const droneSa = computed(() => scalePitch(scale.value, droneOffset.value))
+const pa = computed(() => scalePitch(scale.value, droneOffset.value - 5))
+const lowSa = computed(() => scalePitch(scale.value, droneOffset.value - 12))
+function formatPitch(name: string) {
+  return name.replace('A♭', 'G♯').replace('E♭', 'D♯')
+}
 const volume = ref(35)
 const tempo = ref(48)
 const playing = ref(false)
@@ -22,7 +28,45 @@ let timer: ReturnType<typeof setInterval> | undefined
 let generation = 0
 let next = 0
 let index = 0
-const voices = new Set<OscillatorNode>()
+const voices = new Set<AudioScheduledSourceNode>()
+type SampleBank = [AudioBuffer, AudioBuffer, AudioBuffer]
+let samplePromise: Promise<SampleBank> | undefined
+let activeSamples: SampleBank | undefined
+
+// These are individual recorded string plucks, tuned to a lower G♯ drone.
+// Their natural decay is retained, and the scheduler controls timing only.
+const sampleUrls = [
+  new URL('./assets/tanpura/gsharp4/pa.wav', import.meta.url).href,
+  new URL('./assets/tanpura/gsharp4/sa.wav', import.meta.url).href,
+  new URL('./assets/tanpura/gsharp4/low.wav', import.meta.url).href,
+] as const
+function loadSamples(ctx: AudioContext): Promise<SampleBank> {
+  samplePromise ??= Promise.all(sampleUrls.map(async url => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Tanpura sample could not be loaded')
+    return ctx.decodeAudioData(await response.arrayBuffer())
+  })).then(([pa, sa, low]) => [pa, sa, low] as SampleBank).catch(error => {
+    samplePromise = undefined
+    throw error
+  })
+  return samplePromise
+}
+function pluckSample(buffer: AudioBuffer, at: number, accent: number) {
+  if (!context || !master) return
+  const source = context.createBufferSource()
+  const gain = context.createGain()
+  source.buffer = buffer
+  gain.gain.value = 0.45 * accent
+  source.connect(gain)
+  gain.connect(master)
+  voices.add(source)
+  source.onended = () => {
+    voices.delete(source)
+    source.disconnect()
+    gain.disconnect()
+  }
+  source.start(at)
+}
 
 function makeWave(ctx: AudioContext, harmonics: number[]) {
   return ctx.createPeriodicWave(new Float32Array(harmonics.length + 1), new Float32Array([0, ...harmonics]))
@@ -65,7 +109,12 @@ function schedule() {
     const f = sa.value.frequency
     // Lower Pa is a just fifth above low Sa; the final string is low Sa.
     const pitches = [f * 0.75, f, f, f * 0.5]
-    pluck(pitches[index], next, index === 3 ? 1.05 : 0.85)
+    if (activeSamples) {
+      const sample = activeSamples[index === 0 ? 0 : index === 3 ? 2 : 1]
+      pluckSample(sample, next, index === 2 ? 0.86 : 1)
+    } else {
+      pluck(pitches[index], next, index === 3 ? 1.05 : 0.85)
+    }
     index = (index + 1) % 4
     next += 60 / tempo.value
   }
@@ -78,6 +127,7 @@ function stop() {
   timer = undefined
   const output = master
   master = undefined
+  activeSamples = undefined
   if (output && context) {
     const now = context.currentTime
     output.gain.cancelScheduledValues(now)
@@ -97,8 +147,14 @@ async function start() {
     if (ctx.state !== 'running') await ctx.resume()
     if (id !== generation) return
     if (ctx.state !== 'running') throw new Error('Audio unavailable')
-    bodyWave ??= makeWave(ctx, [1, .52, .43, .23, .18, .12, .09, .08, .06])
-    buzzWave ??= makeWave(ctx, [.12, .19, .24, .32, .33, .26, .22, .19, .14, .11, .09, .07])
+    if (acoustic.value) {
+      const samples = await loadSamples(ctx)
+      if (id !== generation) return
+      activeSamples = samples
+    } else {
+      bodyWave ??= makeWave(ctx, [1, .52, .43, .23, .18, .12, .09, .08, .06])
+      buzzWave ??= makeWave(ctx, [.12, .19, .24, .32, .33, .26, .22, .19, .14, .11, .09, .07])
+    }
     master = ctx.createGain()
     master.gain.value = volume.value / 100
     master.connect(ctx.destination)
@@ -110,7 +166,9 @@ async function start() {
   } catch {
     if (id === generation) {
       stop()
-      error.value = 'Unable to play the tanpura. Check your browser audio settings and try again.'
+      error.value = acoustic.value
+        ? 'Unable to load or play the recorded tanpura samples. Check your connection and try again.'
+        : 'Unable to play the tanpura. Check your browser audio settings and try again.'
     }
   } finally {
     if (id === generation) starting.value = false
@@ -132,10 +190,10 @@ onUnmounted(() => {
   <section class="tanpura" aria-label="Tanpura drone">
     <div class="tanpura-heading">
       <strong>Tanpura <span>Pa · Sa · Sa · Sa</span></strong>
-      <button class="tanpura-play" type="button" :aria-pressed="playing" :disabled="starting" @click="playing ? stop() : start()">{{ playing ? '■ Stop' : starting ? 'Starting…' : '▶ Play' }}</button>
+      <button class="tanpura-play" type="button" :aria-pressed="playing" @click="playing || starting ? stop() : start()">{{ playing ? '■ Stop' : starting ? 'Cancel loading' : '▶ Play' }}</button>
     </div>
     <div class="tanpura-settings">
-      <label>Drone Sa
+      <label>Flute reference Sa
         <select v-model="selected">
           <optgroup v-for="group in scaleOptions" :key="group.octave" :label="'Octave ' + group.octave">
             <option v-for="option in group.options" :key="option.id" :value="option.id">{{ pitchName(option.scale) }}</option>
@@ -146,7 +204,7 @@ onUnmounted(() => {
       <label>Tempo <input v-model.number="tempo" type="range" min="24" max="96" step="2" :aria-valuetext="tempo + ' plucks per minute'"><output>{{ tempo }} plucks/min</output></label>
       <button v-if="selected !== scaleId(fluteScale)" class="match-scale" type="button" @click="selected = scaleId(fluteScale)">Match flute Sa ({{ pitchName(fluteScale) }})</button>
     </div>
-    <p class="tanpura-detail"><span>{{ pa.name }} · {{ pitchName(scale) }} · {{ pitchName(scale) }} · {{ lowSa.name }}</span><span>Sa {{ sa.frequency.toFixed(2) }} Hz</span><span>Use headphones during microphone practice.</span></p>
+    <p class="tanpura-detail"><span>{{ acoustic ? 'Recorded strings' : 'Synthesized drone' }}: {{ formatPitch(pa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(lowSa.name) }}</span><span>Flute Sa {{ sa.frequency.toFixed(2) }} Hz</span><span v-if="acoustic">Drone Sa {{ droneSa.frequency.toFixed(2) }} Hz (two octaves lower)</span><span>Use headphones during microphone practice.</span><a v-if="acoustic" href="https://freesound.org/people/luckylittleraven/packs/23512/" target="_blank" rel="noopener noreferrer">Sample credits (CC0)</a></p>
     <p v-if="error" class="tanpura-error" role="alert">{{ error }}</p>
   </section>
 </template>
