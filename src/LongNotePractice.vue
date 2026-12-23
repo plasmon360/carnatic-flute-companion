@@ -8,7 +8,7 @@ import { summarizeLongNote, inTuneCents, maxFrameGapMs, type LongNoteSample } fr
 const props = defineProps<{ scale: FluteScale; bansuri?: boolean }>()
 const emit = defineEmits<{ start: [] }>()
 const offset = ref(0)
-const goal = ref(8)
+const goal = ref(60)
 const samples = ref<LongNoteSample[]>([])
 const elapsed = ref(0)
 const finished = ref(false)
@@ -97,7 +97,7 @@ const currentCents = computed(()=>frequency.value===null?null:1200*Math.log2(fre
 const status=computed(()=>{
   if (state.value==='error') return message.value
   if (state.value==='requesting') return 'Waiting for microphone permission…'
-  if (capturing.value) return 'Keep holding one note. The recorder captures pitch and level even if the note drifts or drops out.'
+  if (capturing.value) return 'Play the selected note and take breaks as needed. Pitch, level, and pauses are captured until the timer ends.'
   if (live.value) return 'Play '+target.value.name+' to begin recording automatically.'
   if (finished.value) return 'Attempt complete. Review pitch and amplitude below, then try again.'
   return 'Listen to Sa if needed, then start the microphone and hold your chosen note.'
@@ -108,7 +108,7 @@ const status=computed(()=>{
   <section class="long-note" aria-label="Long note steadiness practice">
     <div class="long-toolbar">
       <label>Target note <select v-model.number="offset" :disabled="live"><option v-for="note in choices" :key="note.offset" :value="note.offset">{{ note.label }} · {{ note.name }}</option></select></label>
-      <label>Recording length <select v-model.number="goal" :disabled="live"><option v-for="duration in [5,8,10,15,20]" :key="duration" :value="duration">{{ duration }} seconds</option></select></label>
+      <label>Recording length <select v-model.number="goal" :disabled="live"><option v-for="duration in [5,8,10,15,20,30,45,60]" :key="duration" :value="duration">{{ duration }} seconds</option></select></label>
       <div class="reference-note"><strong>{{ target.name }} · {{ target.frequency.toFixed(2) }} Hz</strong><ToneButton v-if="!live" :pitch="target" compact /></div>
       <button v-if="live" class="long-button secondary" type="button" @click="finish()">{{ haveData ? 'End attempt' : 'Cancel microphone' }}</button>
       <button v-else class="long-button" type="button" @click="begin">{{ finished ? 'Try again' : 'Start microphone' }}</button>
