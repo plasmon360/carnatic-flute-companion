@@ -1,7 +1,7 @@
 import { onUnmounted, ref } from 'vue'
 import { detectPitch } from './pitchDetector'
 
-export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number) => void, onListening?: (stream: MediaStream) => void) {
+export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number, levelDbfs: number) => void, onListening?: (stream: MediaStream) => void) {
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
   const frequency = ref<number | null>(null)
   const message = ref('')
@@ -74,10 +74,17 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
       timer = setInterval(() => {
         analyser.getFloatTimeDomainData(samples)
         const estimate = detectPitch(samples, localContext.sampleRate)
+        // RMS level of the same microphone frame, excluding DC offset.
+        let mean = 0
+        let power = 0
+        for (const value of samples) { mean += value; power += value * value }
+        mean /= samples.length
+        const rms = Math.sqrt(Math.max(0, power / samples.length - mean * mean))
+        const levelDbfs = Math.max(-90, 20 * Math.log10(Math.max(rms, 1e-9)))
         if (!estimate) {
           recent = []
           frequency.value = null
-          onSample?.(null, performance.now())
+          onSample?.(null, performance.now(), levelDbfs)
           return
         }
         const last = recent.at(-1)
@@ -86,7 +93,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
         if (recent.length > 3) recent.shift()
         const sorted = [...recent].sort((a, b) => a - b)
         frequency.value = sorted[Math.floor(sorted.length / 2)]
-        onSample?.(estimate.frequency, performance.now())
+        onSample?.(estimate.frequency, performance.now(), levelDbfs)
         if (id !== session) return
         // Keep the last stable reading available after the note ends.
         if (!includeDiagnostics || recent.length < 3) return
