@@ -1,4 +1,5 @@
 import { defaultScale, sameScale, type FluteScale } from './fluteScale.ts'
+import { isCustomExercise } from './customExercises.ts'
 import { exercises, practiceCards, targets, entryTargets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
 
 const average = (values: number[]) => values.length ? values.reduce((sum, n) => sum+n, 0)/values.length : null
@@ -14,7 +15,7 @@ export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga,
   const sessions = history.filter(s => sameScale(s.scale,scale) && s.raga === raga && (exercise === 'all' || s.exercise === exercise) &&
     Number.isFinite(Date.parse(s.date)) && [s.score,s.accuracy,s.intonation,s.stability].every(validScore) &&
     Number.isFinite(s.durationMs) && s.durationMs >= 0 &&
-    exercises.some(e => e.id === s.exercise) && s.notes.length === entryTargets(s).length && s.notes.every(validNote))
+    (exercises.some(e => e.id === s.exercise) || (isCustomExercise(s.custom)&&s.custom.id===s.exercise)) && s.notes.length === entryTargets(s).length && s.notes.every(validNote))
     .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
   const cards = practiceCards(raga,scale)
   const swaras = cards.map(card => {

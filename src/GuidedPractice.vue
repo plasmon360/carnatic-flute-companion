@@ -9,6 +9,8 @@ import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
 import { basicExercises, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import CustomExerciseBuilder from './CustomExerciseBuilder.vue'
+import { readCustomExercises, saveCustomExercise, type CustomExercise } from './customExercises'
 import { useMicrophonePitch } from './useMicrophonePitch'
 import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import { recordSessionAudio } from './longNoteSessions'
@@ -22,12 +24,20 @@ const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
 const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
 const exerciseGroups=[{label:'Middle-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=0&&e.degrees[0]<7)},{label:'Lower-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]<0)},{label:'Upper-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=7)},{label:'Note sequences & octave transitions',items:basicExercises.filter(e=>e.degrees.length>1)}]
+const customExercises=ref(readCustomExercises(localStorage))
+const customNotice=ref('')
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
 const sa=computed(()=>scalePitch(props.scale))
 const scaleLog=computed(()=>log.value.filter(entry=>sameScale(entry.scale,props.scale) && isBansuriRaga(entry.raga)===!!props.bansuri))
-const lastPractice = scaleLog.value.find(entry => choices.some(c=>c.id===entry.exercise))
+const lastPractice = scaleLog.value.find(entry => (choices.some(c=>c.id===entry.exercise)||(!sarali&&customExercises.value.some(c=>c.id===entry.exercise))))
 const raga = ref<PracticeRaga>(lastPractice?.raga ?? (props.bansuri?'bilawal':sarali ? 'harikambhoji' : 'shankarabharanam'))
 const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
+const currentCustom=computed(()=>customExercises.value.find(c=>c.id===exercise.value))
+function addCustom(item:CustomExercise){
+  if(active.value||previewing.value)return
+  try{customExercises.value=saveCustomExercise(localStorage,item);exercise.value=item.id;customNotice.value='Saved '+item.name+'.'}
+  catch{customNotice.value='Could not save the exercise. Check browser storage.'}
+}
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
 function moveLesson(delta: number) { const next = choices[lessonIndex.value + delta]; if (next) exercise.value = next.id }
 const initialSettings=practiceSettings(exercise.value,lastPractice?.settings)
@@ -36,8 +46,8 @@ const holdSeconds=ref(initialSettings.holdSeconds)
 const difficulty=ref<Difficulty>(lastPractice?.settings?.difficulty ? initialSettings.difficulty : 'beginner')
 const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
 const ladderRungs = computed(()=>{const cards=practiceCards(raga.value,props.scale),degrees=sequence.value.map(n=>n.degree);const lo=Math.min(0,...degrees),hi=Math.max(7,...degrees);return cards.filter(c=>c.degree>=lo&&c.degree<=hi)})
-const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale))
-const notesPerRep=computed(()=>targets(raga.value,exercise.value,1,props.scale).length)
+const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale,currentCustom.value))
+const notesPerRep=computed(()=>targets(raga.value,exercise.value,1,props.scale,currentCustom.value).length)
 const steadyNote = computed(() => {const name=steadyNoteName(exercise.value);return props.bansuri?name?.replace('Ri','Re')??null:name})
 const tone = inject(toneKey)!
 const previewButton = Symbol('exercise-preview')
@@ -116,7 +126,7 @@ function onSample(frequency: number | null, now: number) {
   latest.value = frequency
   if (!session) {
     session = new PracticeSession(sequence.value.map(n => n.frequency), now, sequence.value.map(n => n.units*holdSeconds.value), tolerance.value)
-    attempt = {scale:{...props.scale},id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
+    attempt = {custom:currentCustom.value?{...currentCustom.value,degrees:[...currentCustom.value.degrees]}:undefined,scale:{...props.scale},id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
     checkpoint(now)
   }
   captureTarget(now,session.index)
@@ -126,7 +136,7 @@ function onSample(frequency: number | null, now: number) {
   progress.value = session.progress
   release.value = session.needsRelease
   if (session.done) {
-    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings,scale:attempt?.scale}
+    result.value = {...session.result(raga.value, exercise.value, now, attempt?.date),id:attempt?.id,settings:attempt?.settings,scale:attempt?.scale,custom:attempt?.custom}
     savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
     attempt = null
     cameraTools.value?.stopRecording()
@@ -199,7 +209,7 @@ const completedLessons = computed(() => new Set(history.value.filter(h => h.raga
 const lessonAttempts = computed(() => attempts.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const lessonHistory = computed(() => history.value.filter(h => h.raga === raga.value && h.exercise === exercise.value))
 const ragaName = (id: PracticeRaga) => ragas.find(r => r.id === id)?.name
-const exerciseName = (id: ExerciseId) => exercises.find(e => e.id === id)?.name
+const exerciseName = (id: ExerciseId) => exercises.find(e => e.id === id)?.name??customExercises.value.find(c=>c.id===id)?.name??log.value.find(e=>e.exercise===id)?.custom?.name
 const resultSequence=computed(()=>result.value?entryTargets(result.value):[])
 async function showResult(item: PracticeResult) {
   tone.stop()
@@ -214,10 +224,12 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
   <section class="guided">
     <div class="setup">
       <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga" :disabled="active"><option v-for="item in instrumentRagas(!!bansuri).filter(r => r.id !== 'all' && r.id !== 'bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise" :disabled="active"><template v-if="sarali"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></template><optgroup v-for="group in sarali?[]:exerciseGroups" :key="group.label" :label="group.label"><option v-for="item in group.items" :key="item.id" :value="item.id">{{ bansuri?item.name.replace('Ri','Re'):item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup></select></label>
+      <label>Exercise<select v-model="exercise" :disabled="active"><template v-if="sarali"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></template><optgroup v-for="group in sarali?[]:exerciseGroups" :key="group.label" :label="group.label"><option v-for="item in group.items" :key="item.id" :value="item.id">{{ bansuri?item.name.replace('Ri','Re'):item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup><optgroup v-if="!sarali&&customExercises.length" label="My custom exercises"><option v-for="item in customExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup></select></label>
       <label v-if="!sarali">Practice view<select v-model="gameMode" :disabled="active || previewing"><option :value="false">Standard</option><option :value="true">Kuromi’s Swara Ladder</option></select></label>
       <div class="setup-tonic"><small>My flute</small><strong>{{ sa.name }} Sa · {{ sa.frequency.toFixed(2) }} Hz</strong></div>
     </div>
+    <CustomExerciseBuilder v-if="!sarali" :cards="practiceCards(raga,scale)" :disabled="active||previewing||savingAudio" @save="addCustom" />
+    <p v-if="customNotice" class="fine" role="status">{{ customNotice }}</p>
     <div v-if="sarali" class="exercise-panel tala-panel">
       <div class="section-top"><button class="action secondary" :disabled="active || lessonIndex===0" @click="moveLesson(-1)">← Previous</button><strong>Lesson {{ lessonIndex+1 }} of 14 · {{ completedLessons }} practiced</strong><button class="action secondary" :disabled="active || lessonIndex===13" @click="moveLesson(1)">Next →</button></div>
       <p class="fine">Start with Harikambhoji to learn the basic finger positions, then try the same lesson in the other ragas. Learn the notes at your own pace before adding rhythm.</p>

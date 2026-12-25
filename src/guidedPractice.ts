@@ -1,5 +1,6 @@
 import { defaultScale, normalizeScale, scalePitch, type FluteScale } from './fluteScale.ts'
 import { fingeringCards, ragas, type RagaId } from './fingeringChart.ts'
+import { isCustomExercise, type CustomExercise, type CustomExerciseId } from './customExercises.ts'
 import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
 export type PracticeRaga = Exclude<RagaId, 'all'|'bansuri-all'>
@@ -32,7 +33,7 @@ export const basicExercises = [
   { id: 'upper', name: 'Pa to upper Sa', degrees: [4,5,6,7,6,5,4] },
   { id: 'scale', name: 'Full scale up and down', degrees: [0,1,2,3,4,5,6,7,6,5,4,3,2,1,0] },
 ] as const
-export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId
+export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId | CustomExerciseId
 export const exercises = [...basicExercises, ...saraliExercises]
 export function isSarali(id: ExerciseId): id is SaraliId { return id.startsWith('sarali-') }
 export const holdMs = 1000
@@ -72,19 +73,20 @@ export function practiceCards(raga:PracticeRaga,scale:FluteScale=defaultScale) {
     return {...base,offset,symbols,degree,register,air:degree<0?'Normal':'Faster',reported:false,...scalePitch(scale,offset)}
   })
 }
-export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise), scale:FluteScale=defaultScale) {
+export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise), scale:FluteScale=defaultScale, custom?:CustomExercise) {
   const cards = practiceCards(raga,scale)
   const lesson = saraliExercises.find(e=>e.id===exercise)
-  const notes = lesson ? parseSarali(lesson.lines) : basicExercises.find(e=>e.id===exercise)!.degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
+  const degrees=custom?.id===exercise&&isCustomExercise(custom)?custom.degrees:basicExercises.find(e=>e.id===exercise)?.degrees??[]
+  const notes = lesson ? parseSarali(lesson.lines) : degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
   const count=practiceSettings(exercise,{repetitions,holdSeconds:1}).repetitions
   const units=notes.reduce((sum,n)=>sum+n.units,0)
   return Array.from({length:count},(_,rep)=>notes.map(n=>({...cards[n.degree+3],...n,startUnit:n.startUnit+rep*units,line:n.line+rep*(lesson?.lines.length??1),repetition:rep+1}))).flat()
 }
-export function entryTargets(entry:Pick<PracticeLogEntry,'raga'|'exercise'|'settings'|'scale'>) {
-  return targets(entry.raga,entry.exercise,practiceSettings(entry.exercise,entry.settings).repetitions,normalizeScale(entry.scale))
+export function entryTargets(entry:Pick<PracticeLogEntry,'raga'|'exercise'|'settings'|'scale'|'custom'>) {
+  return targets(entry.raga,entry.exercise,practiceSettings(entry.exercise,entry.settings).repetitions,normalizeScale(entry.scale),entry.custom)
 }
 export type NoteResult = { accuracy: number; intonation: number; stability: number; meanError: number; holdMs: number; acquisitionMs: number }
-export type PracticeResult = { scale?:FluteScale; settings?:PracticeSettings; id?: string; date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
+export type PracticeResult = { custom?:CustomExercise; scale?:FluteScale; settings?:PracticeSettings; id?: string; date: string; raga: PracticeRaga; exercise: ExerciseId; notes: NoteResult[]; accuracy: number; intonation: number; stability: number; score: number; durationMs: number }
 const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)))
 const mean = (xs: number[]) => xs.reduce((a,b) => a+b,0)/xs.length
 
@@ -164,7 +166,7 @@ export class PracticeSession {
 }
 export const historyKey = 'carnatic-flute-practice-v1'
 export type PracticeAttempt = {
-  scale?:FluteScale; settings?:PracticeSettings; id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
+  custom?:CustomExercise; scale?:FluteScale; settings?:PracticeSettings; id: string; status: 'incomplete'; date: string; raga: PracticeRaga; exercise: ExerciseId;
   completedNotes: number; totalNotes: number; durationMs: number; notes?: NoteResult[]
 }
 export type PracticeLogEntry = PracticeResult | PracticeAttempt
@@ -174,7 +176,7 @@ export function isAttempt(entry: PracticeLogEntry): entry is PracticeAttempt {
 function parseLog(raw: string | null): PracticeLogEntry[] {
   const value = JSON.parse(raw ?? '[]')
   return Array.isArray(value) ? value.filter(x => x && typeof x.date === 'string' && Number.isFinite(x.durationMs) && x.durationMs >= 0 &&
-    exercises.some(e => e.id === x.exercise) && ragas.some(r => r.id !== 'all' && r.id !== 'bansuri-all' && r.id === x.raga) &&
+    (exercises.some(e => e.id === x.exercise) || (isCustomExercise(x.custom)&&x.custom.id===x.exercise)) && ragas.some(r => r.id !== 'all' && r.id !== 'bansuri-all' && r.id === x.raga) &&
     (x.status === 'incomplete' ? typeof x.id === 'string' && Number.isInteger(x.completedNotes) &&
       Number.isInteger(x.totalNotes) && x.completedNotes >= 0 && x.completedNotes <= x.totalNotes && x.totalNotes > 0 :
       Number.isFinite(x.score) && Array.isArray(x.notes))) : []

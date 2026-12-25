@@ -4,11 +4,17 @@ import { scalePitch, type FluteScale } from './fluteScale'
 import { ragas, instrumentRagas, isBansuriRaga } from './fingeringChart'
 import { basicExercises, exercises, readPracticeLog, isAttempt, entryTargets, practiceSettings, difficultyFor, deletePracticeEntry, attemptNotes, summarizeAttempt, type PracticeLogEntry, type PracticeResult, type ExerciseId, type PracticeRaga } from './guidedPractice'
 import { saraliExercises } from './sarali'
+import { readCustomExercises, type CustomExercise } from './customExercises'
 import { summarizeProgress, filterPracticeLog } from './progress'
 
 const props=defineProps<{scale:FluteScale; bansuri?:boolean}>()
 const sa=computed(()=>scalePitch(props.scale))
 const log = ref(readPracticeLog({getItem:key=>localStorage.getItem(key)}))
+const customList=computed(()=>{
+  const items=new Map<string,CustomExercise>(readCustomExercises(localStorage).map(c=>[c.id,c]))
+  for(const e of log.value)if(e.custom)items.set(e.custom.id,e.custom)
+  return [...items.values()]
+})
 const raga = ref<PracticeRaga|'all'>('all')
 const exercise = ref<ExerciseId|'all'>('all')
 const entries = computed(()=>filterPracticeLog(log.value.filter(e=>isBansuriRaga(e.raga)===!!props.bansuri),raga.value,exercise.value,props.scale))
@@ -22,7 +28,7 @@ const deletionMessage = ref('')
 const time = (ms:number) => ms < 60000 ? Math.round(ms/1000)+' s' : (ms/60000).toFixed(1)+' min'
 const dateLabel = (date:string) => new Date(date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})
 const ragaName = (id:PracticeRaga)=>ragas.find(r=>r.id===id)?.name
-const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name
+const exerciseName = (id:ExerciseId)=>exercises.find(e=>e.id===id)?.name??customList.value.find(c=>c.id===id)?.name
 const notesCount = (entry:PracticeLogEntry)=>isAttempt(entry) ? entry.completedNotes+' / '+entry.totalNotes : entry.notes.length+' / '+entry.notes.length
 const pct = (n:number|null)=>n===null?'—':n+'%'
 function toggleDetails(entry:PracticeLogEntry) { selected.value=selected.value===entry ? null : entry }
@@ -47,7 +53,7 @@ const y = (p:number)=>174-p*1.5
     <p class="fine scale-history">Showing practice logs for {{ sa.name }} Sa. Change Flute Sa above to see logs for another scale.</p>
     <div class="filters">
       <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga"><option value="all">{{ bansuri?'All thaats':'All ragas' }}</option><option v-for="item in instrumentRagas(!!bansuri).filter(r=>r.id!=='all'&&r.id!=='bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup v-if="!bansuri" label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
+      <label>Exercise<select v-model="exercise"><option value="all">All exercises</option><optgroup label="Basic exercises"><option v-for="item in basicExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup v-if="customList.length" label="Custom exercises"><option v-for="item in customList" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup><optgroup v-if="!bansuri" label="Sarali Varisai"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup></select></label>
     </div>
     <div class="summary-grid">
       <div><small>Practice attempts</small><strong>{{ entries.length }}</strong></div>
