@@ -10,6 +10,9 @@ import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingerin
 import { saraliExercises } from './sarali'
 import { basicExercises, exercises, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
+import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
+import { recordSessionAudio } from './longNoteSessions'
+import { saveAudioSession, type AudioSession } from './audioSessions'
 
 const emit = defineEmits<{ change: [] }>()
 const props = defineProps<{ course?: 'sarali'; scale:FluteScale; bansuri?:boolean }>()
@@ -73,6 +76,39 @@ function finishAttempt() {
 
 const saveError = ref(false)
 let session: PracticeSession | null = null
+const saveAudio=ref(true),recordingAudio=ref(false),savingAudio=ref(false),audioRevision=ref(0),audioNotice=ref('')
+const audioScope=computed(()=>['guided',props.bansuri?'bansuri':'carnatic',sa.value.frequency.toFixed(2),raga.value,exercise.value].join(':'))
+let audioRecorder:ReturnType<typeof recordSessionAudio>|null=null
+let audioDraft:Omit<AudioSession,'audio'|'duration'>|null=null, audioStarted=0
+function startAudio(stream:MediaStream){
+  if(!saveAudio.value)return
+  try{
+    audioRecorder=recordSessionAudio(stream);audioStarted=performance.now();recordingAudio.value=true
+    audioDraft={id:crypto.randomUUID(),key:audioScope.value,title:(exerciseName(exercise.value)??exercise.value)+' · '+sa.value.name,date:Date.now(),targets:[],tolerance:tolerance.value}
+    captureTarget(audioStarted,0)
+  }catch{audioNotice.value='Audio recording unavailable; note feedback still works.'}
+}
+function captureTarget(now:number,i:number){
+  if(!audioDraft)return
+  const note=sequence.value[Math.min(i,sequence.value.length-1)]
+  if(!note)return
+  const last=audioDraft.targets.at(-1)
+  if(!last||last.frequency!==note.frequency)audioDraft.targets.push({at:Math.max(0,(now-audioStarted)/1000),frequency:note.frequency,label:note.symbols[0]+' · '+note.name})
+}
+async function finishAudio(){
+  const recorder=audioRecorder,draft=audioDraft
+  audioRecorder=null;audioDraft=null;recordingAudio.value=false
+  if(!recorder||!draft)return
+  savingAudio.value=true
+  const duration=Math.max(0,(performance.now()-audioStarted)/1000)
+  try{
+    const audio=await recorder.stop()
+    if(!audio)throw Error('empty audio')
+    await saveAudioSession({...draft,audio,duration})
+    audioRevision.value++;audioNotice.value='Audio recording saved.'
+  }catch{audioNotice.value='Could not save audio; practice feedback is saved separately.'}
+  finally{savingAudio.value=false}
+}
 
 function onSample(frequency: number | null, now: number) {
   if (state.value !== 'listening') return
@@ -82,6 +118,7 @@ function onSample(frequency: number | null, now: number) {
     attempt = {scale:{...props.scale},id:crypto.randomUUID(),status:'incomplete',date:new Date().toISOString(),raga:raga.value,exercise:exercise.value,completedNotes:0,totalNotes:sequence.value.length,durationMs:0,settings:{repetitions:repetitions.value,holdSeconds:holdSeconds.value,difficulty:difficulty.value}}
     checkpoint(now)
   }
+  captureTarget(now,session.index)
   const previousIndex = session.index
   session.sample(frequency, now)
   index.value = session.index
@@ -92,11 +129,12 @@ function onSample(frequency: number | null, now: number) {
     savedNotice.value = saveEntry(result.value) ? 'Completed session saved.' : 'Session could not be saved.'
     attempt = null
     cameraTools.value?.stopRecording()
+    void finishAudio()
     stop()
     session = null
   } else if (previousIndex !== session.index || now-lastSavedAt >= 5000) checkpoint(now)
 }
-const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample, stream=>cameraTools.value?.startRecording(stream))
+const { state, message, start, stop } = useMicrophonePitch(() => emit('change'), false, onSample, stream=>{cameraTools.value?.startRecording(stream);startAudio(stream)})
 const active = computed(() => state.value === 'listening' || state.value === 'requesting')
 const target = computed(() => sequence.value[Math.min(previewIndex.value ?? index.value, sequence.value.length-1)])
 const reading = computed(() => matchFingeringPitch(latest.value, raga.value, true,props.scale))
@@ -115,14 +153,15 @@ const feedback = computed(() => {
   return 'Correct note — keep holding it.'
 })
 function reset() {
+  void finishAudio()
   cameraTools.value?.stopRecording()
   finishAttempt()
   stop()
   session = null
   index.value = 0; progress.value = 0; release.value = false; latest.value = null; result.value = null
 }
-function begin() { tone.stop(); reset(); savedNotice.value = ''; void start() }
-watch(state, value => { if (value === 'error' || value === 'idle') {cameraTools.value?.stopRecording();finishAttempt()} }, { flush: 'sync' })
+function begin() { tone.stop(); reset(); savedNotice.value = ''; audioNotice.value=''; void start() }
+watch(state, value => { if (value === 'error' || value === 'idle') {cameraTools.value?.stopRecording();void finishAudio();finishAttempt()} }, { flush: 'sync' })
 const bpm = ref(60)
 const speed = ref(1)
 const clock = ref(performance.now())
@@ -145,7 +184,7 @@ function playDemo() {
   guideStart.value = null
   tone.playSequence(sequence.value,previewButton,sarali ? sequence.value.map(n=>n.units*60/(bpm.value*speed.value)) : sequence.value.map(n=>n.units*holdSeconds.value))
 }
-onBeforeUnmount(() => { cameraTools.value?.stopRecording();finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
+onBeforeUnmount(() => { void finishAudio();cameraTools.value?.stopRecording();finishAttempt(); window.removeEventListener('pagehide', reset); if (previewing.value) tone.stop(); if (timer) clearInterval(timer) })
 watch([raga,exercise], () => {
   reset(); guideStart.value = null; emit('change')
   const last=scaleLog.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
@@ -230,15 +269,17 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       </div>
       <PracticeCamera ref="cameraTools" :active="active" :title="exerciseName(exercise)+' · '+ragaName(raga)+' · '+sa.name" @record-ready="recordReady=$event" />
       <div v-if="result" class="section-top completion-banner"><strong>Exercise complete · {{ result.score }}/100</strong><a href="#progress">View saved progress →</a></div>
+      <div class="audio-opt"><label><input type="checkbox" v-model="saveAudio" :disabled="active||savingAudio"> Save practice audio</label><span v-if="recordingAudio">● Recording microphone</span><span v-else-if="savingAudio">Saving audio…</span><span v-else>{{ audioNotice }}</span></div>
       <div class="practice-actions">
         <p role="status" :class="{ error: state === 'error' }">{{ feedback }}</p>
         <button v-if="active" class="action secondary" @click="reset">{{ state === 'requesting' ? 'Cancel' : 'Stop & save' }}</button>
-        <button v-else class="action" @click="begin">{{ recordReady ? 'Start practice & record' : result ? 'Practice again' : 'Start practice' }}</button>
+        <button v-else class="action" :disabled="savingAudio" @click="begin">{{ recordReady ? 'Start practice & record' : result ? 'Practice again' : 'Start practice' }}</button>
       </div>
       <p v-if="savedNotice" role="status" class="fine">{{ savedNotice }}</p>
       <p v-else-if="active && state === 'listening'" class="fine">{{ saveError ? 'Unable to save to browser storage.' : 'Practice is saved automatically, even if you stop early.' }}</p>
       <p class="fine">Hold each note within ±{{ tolerance }} cents for {{ holdSeconds }} second(s) per unit (×2 = {{ 2*holdSeconds }} seconds). No time limit or rhythm penalty. Reference playback is disabled while listening.</p>
     </div>
+    <PracticeAudioLibrary :scope="audioScope" :revision="audioRevision" :active="active||savingAudio" />
     <div v-if="result" class="exercise-panel results">
       <div class="section-top"><h2>Session results</h2><strong class="score">{{ result.score }} / 100</strong></div>
       <div class="metrics"><div v-for="metric in (['accuracy','intonation','stability'] as const)" :key="metric"><small>{{ metric === 'accuracy' ? 'Note accuracy' : metric === 'intonation' ? 'Intonation' : 'Stability' }}</small><strong>{{ result[metric] }}%</strong><progress :value="result[metric]" max="100"></progress></div></div>
@@ -264,4 +305,5 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 .practice-options{margin-bottom:12px}.repetition-guide{margin:12px 0 6px;padding:10px 12px;background:#f0f7f4;border:1px solid #c9ded4;border-radius:7px}.repetition-guide strong{color:var(--teal);font-size:17px}.repetition-guide p{font-size:13px;margin:7px 0 0}.repetition-guide.release-prompt{background:#fff5e3;border-color:#d7b779}.completion-banner{padding:10px;background:#e6f5ea;border:1px solid #a6d5b5;border-radius:7px;color:var(--teal);margin:10px 0}.sequence-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sequence-actions span{font-size:12px;color:var(--muted)}.step.preview{background:#e3f2ed;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.action:disabled{opacity:.5;cursor:not-allowed}
 .sequence.sarali-sequence{grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}.sarali-sequence .step{min-height:53px;padding:5px 2px;gap:1px}.sarali-sequence .step strong{font-size:18px}.sarali-sequence .step>span{font-size:10px;white-space:nowrap}.sarali-sequence .step .check{height:auto;font-size:14px}.sequence.long-sequence{grid-template-columns:repeat(8,minmax(0,1fr))}.tala-panel details summary{cursor:pointer;color:var(--teal);font-weight:650;margin:8px 0}.beats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:10px 0}.beats>div{border:1px solid var(--line);border-radius:5px;display:grid;justify-items:center;padding:5px 1px;min-width:0}.beats small{font-size:10px}.beats .beat-group{border-left:3px solid var(--teal)}.beats .beat-active{background:var(--teal);color:white}.beat-active small{color:white}@media(max-width:480px){.sarali-sequence .step strong{font-size:15px}.sarali-sequence .step>span{font-size:9px;white-space:normal;text-align:center}.sequence.long-sequence{grid-template-columns:repeat(4,minmax(0,1fr))}.beats small{font-size:8px}}
 .game-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.game-layout .live-grid{grid-template-columns:1fr}.game-layout:has(> :only-child){grid-template-columns:minmax(0,1fr)}@media(max-width:680px){.game-layout{grid-template-columns:1fr}}
+.audio-opt{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);margin-top:10px}.audio-opt label{display:flex;align-items:center;gap:6px}.audio-opt input{accent-color:var(--teal)}
 </style>

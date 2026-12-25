@@ -2,13 +2,13 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { listSessions, deleteSession, type PracticeSession } from './longNoteSessions'
 import { sessionAnalytics } from './longNoteScore'
+import RecordingReview from './RecordingReview.vue'
 import LongNoteProgress from './LongNoteProgress.vue'
 
 const props=defineProps<{ revision:number; live:boolean }>()
 const sessions=shallowRef<PracticeSession[]>([])
 const selectedId=ref('')
 const error=ref('')
-const audioUrl=ref('')
 const selected=computed(()=>sessions.value.find(s=>s.id===selectedId.value))
 const summaries=computed(()=>sessions.value.map(s=>({session:s,...sessionAnalytics(s.attempts,s.targetMs)})))
 const details=computed(()=>summaries.value.find(s=>s.session.id===selectedId.value))
@@ -27,14 +27,11 @@ async function refresh(){
 }
 watch(()=>props.revision,()=>{selectedId.value='';void refresh()})
 onMounted(refresh)
-function clearUrl(){if(audioUrl.value)URL.revokeObjectURL(audioUrl.value);audioUrl.value=''}
-watch([selected,()=>props.live],()=>{clearUrl();if(!props.live&&selected.value?.audio)audioUrl.value=URL.createObjectURL(selected.value.audio)})
-onBeforeUnmount(()=>{generation++;clearUrl()})
+onBeforeUnmount(()=>{generation++})
 async function remove(){
   if(!selected.value||!window.confirm('Delete this saved session and its recording?'))return
   try{await deleteSession(selected.value.id);await refresh()}catch{error.value='Could not delete this session.'}
 }
-const downloadName=computed(()=>{const mime=selected.value?.audio?.type??'';const ext=mime.includes('mp4')?'m4a':mime.includes('ogg')?'ogg':'webm';return 'flute-session-'+(selected.value?.id??'audio')+'.'+ext})
 </script>
 
 <template>
@@ -56,7 +53,7 @@ const downloadName=computed(()=>{const mime=selected.value?.audio?.type??'';cons
           <article><span>Completed holds</span><strong>{{ details.completed }}<small>{{ selected.repetitions?' / '+selected.repetitions:'' }}</small></strong></article>
           <article><span>Detected tone</span><strong>{{ details.voicedSeconds.toFixed(1) }}<small> s</small></strong></article>
         </div>
-        <div v-if="audioUrl" class="audio"><label>Session recording (includes breaks)</label><audio :src="audioUrl" controls preload="metadata"></audio><a :href="audioUrl" :download="downloadName">Download audio</a></div>
+        <RecordingReview v-if="selected.audio&&!live" :key="selected.id" :audio="selected.audio" title="Long-note session recording" />
         <p v-else-if="!live">No audio recording for this session.</p>
         <div class="table-scroll"><table>
           <thead><tr><th>Hold</th><th>Score</th><th>In tune</th><th>Pitch SD</th><th>Level SD</th><th>Coverage</th></tr></thead>

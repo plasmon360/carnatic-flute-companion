@@ -5,6 +5,7 @@ import TanpuraDrone from './TanpuraDrone.vue'
 import { createMicrophonePitch, microphoneKey } from './useMicrophonePitch'
 import PitchDetector from './PitchDetector.vue'
 import LongNotePractice from './LongNotePractice.vue'
+import FreePracticeRecorder from './FreePracticeRecorder.vue'
 import MyFlute from './MyFlute.vue'
 import FingeringChart from './FingeringChart.vue'
 import GuidedPractice from './GuidedPractice.vue'
@@ -60,6 +61,7 @@ const carnaticLessons = [
   { id: 'flute-practice', title: 'On your flute', description: 'Put the ideas into practice.', intro: 'Try making a steady note and explore how changing a finger position changes the pitch.' },
   { id: 'fingering-chart', title: 'Fingering chart', description: '12 pitches and raga fingerings.', intro: 'Explore the finger positions and listen to each reference note on your selected flute scale.' },
   { id: 'pitch-detector', title: 'Pitch detector', description: 'Check what note you are playing.', intro: 'Play a note into your microphone to see its pitch, frequency and possible swaras.' },
+  { id: 'free-practice', title: 'Practice recorder', description: 'Record, listen and inspect tone quality.', intro: 'Play freely, listen back, and optionally analyze pitch, harmonics and air noise.' },
   { id: 'long-note', title: 'Long-note practice', description: 'Measure pitch and volume steadiness.', intro: 'Hold one note on your flute and see how its pitch and amplitude change over time.' },
   { id: 'guided-practice', title: 'Guided practice', description: 'Play exercises and track progress.', intro: 'Play each swara at your own pace. Hold it steadily to move to the next note.' },
   { id: 'sarali-varisai', title: 'Sarali Varisai', description: '14 traditional exercises and tala.', intro: 'Learn one traditional exercise at a time.' },
@@ -280,6 +282,7 @@ watch([tonic, octave, activeLesson], stopTone)
       </section>
       <FingeringChart v-if="activeLesson === 'fingering-chart'" :scale="fluteScale" :key="instrument+selectedScale" :bansuri="bansuri" @change="stopTone" />
       <PracticeProgress v-if="activeLesson === 'progress'" :scale="fluteScale" :key="instrument+selectedScale" :bansuri="bansuri" />
+      <FreePracticeRecorder v-if="activeLesson === 'free-practice'" @start="stopTone" />
       <LongNotePractice v-if="activeLesson === 'long-note'" :scale="fluteScale" :key="instrument+'long-note-'+selectedScale" :bansuri="bansuri" @start="stopTone" />
       <GuidedPractice v-if="activeLesson === 'guided-practice'" :scale="fluteScale" :key="instrument+'guided-'+selectedScale" :bansuri="bansuri" @change="stopTone" />
       <GuidedPractice v-if="activeLesson === 'sarali-varisai'" :scale="fluteScale" :key="'sarali-'+selectedScale" course="sarali" @change="stopTone" />
