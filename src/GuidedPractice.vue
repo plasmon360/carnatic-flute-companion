@@ -12,6 +12,7 @@ import { basicExercises, exercises, practiceCards, targets, entryTargets, steady
 import CustomExerciseBuilder from './CustomExerciseBuilder.vue'
 import { readCustomExercises, saveCustomExercise, type CustomExercise } from './customExercises'
 import { useMicrophonePitch } from './useMicrophonePitch'
+import RhythmPractice from './RhythmPractice.vue'
 import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import { recordSessionAudio } from './longNoteSessions'
 import { saveAudioSession, type AudioSession } from './audioSessions'
@@ -20,6 +21,7 @@ const emit = defineEmits<{ change: [] }>()
 const props = defineProps<{ course?: 'sarali'; scale:FluteScale; bansuri?:boolean }>()
 const sarali = props.course === 'sarali'
 const gameMode = ref(false)
+const practiceMode=ref<'hold'|'rhythm'>('hold'),rhythmActive=ref(false)
 const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
 const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
@@ -34,7 +36,7 @@ const raga = ref<PracticeRaga>(lastPractice?.raga ?? (props.bansuri?'bilawal':sa
 const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
 const currentCustom=computed(()=>customExercises.value.find(c=>c.id===exercise.value))
 function addCustom(item:CustomExercise){
-  if(active.value||previewing.value)return
+  if(active.value||previewing.value||rhythmActive.value)return
   try{customExercises.value=saveCustomExercise(localStorage,item);exercise.value=item.id;customNotice.value='Saved '+item.name+'.'}
   catch{customNotice.value='Could not save the exercise. Check browser storage.'}
 }
@@ -47,6 +49,9 @@ const difficulty=ref<Difficulty>(lastPractice?.settings?.difficulty ? initialSet
 const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
 const ladderRungs = computed(()=>{const cards=practiceCards(raga.value,props.scale),degrees=sequence.value.map(n=>n.degree);const lo=Math.min(0,...degrees),hi=Math.max(7,...degrees);return cards.filter(c=>c.degree>=lo&&c.degree<=hi)})
 const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale,currentCustom.value))
+const rhythmNotes=computed(()=>targets(raga.value,exercise.value,1,props.scale,currentCustom.value).map(n=>({frequency:n.frequency,label:n.symbols[0]+' · '+n.name,units:n.units})))
+function startRhythm(){tone.stop();emit('change')}
+watch(practiceMode,()=>{reset();tone.stop()})
 const notesPerRep=computed(()=>targets(raga.value,exercise.value,1,props.scale,currentCustom.value).length)
 const steadyNote = computed(() => {const name=steadyNoteName(exercise.value);return props.bansuri?name?.replace('Ri','Re')??null:name})
 const tone = inject(toneKey)!
@@ -223,12 +228,13 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
 <template>
   <section class="guided">
     <div class="setup">
-      <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga" :disabled="active"><option v-for="item in instrumentRagas(!!bansuri).filter(r => r.id !== 'all' && r.id !== 'bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-      <label>Exercise<select v-model="exercise" :disabled="active"><template v-if="sarali"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></template><optgroup v-for="group in sarali?[]:exerciseGroups" :key="group.label" :label="group.label"><option v-for="item in group.items" :key="item.id" :value="item.id">{{ bansuri?item.name.replace('Ri','Re'):item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup><optgroup v-if="!sarali&&customExercises.length" label="My custom exercises"><option v-for="item in customExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup></select></label>
-      <label v-if="!sarali">Practice view<select v-model="gameMode" :disabled="active || previewing"><option :value="false">Standard</option><option :value="true">Kuromi’s Swara Ladder</option></select></label>
+      <label>{{ bansuri?'Thaat':'Raga' }}<select v-model="raga" :disabled="active||rhythmActive||savingAudio"><option v-for="item in instrumentRagas(!!bansuri).filter(r => r.id !== 'all' && r.id !== 'bansuri-all')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label>Exercise<select v-model="exercise" :disabled="active||rhythmActive||savingAudio"><template v-if="sarali"><option v-for="item in saraliExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></template><optgroup v-for="group in sarali?[]:exerciseGroups" :key="group.label" :label="group.label"><option v-for="item in group.items" :key="item.id" :value="item.id">{{ bansuri?item.name.replace('Ri','Re'):item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup><optgroup v-if="!sarali&&customExercises.length" label="My custom exercises"><option v-for="item in customExercises" :key="item.id" :value="item.id">{{ item.name }}{{ history.some(h=>h.raga===raga && h.exercise===item.id) ? ' ✓' : '' }}</option></optgroup></select></label>
+      <label v-if="!sarali">Practice mode<select v-model="practiceMode" :disabled="active||previewing||rhythmActive||savingAudio"><option value="hold">Hold · at your own pace</option><option value="rhythm">Rhythm · play on the beat</option></select></label>
+      <label v-if="!sarali&&practiceMode==='hold'">Practice view<select v-model="gameMode" :disabled="active || previewing"><option :value="false">Standard</option><option :value="true">Kuromi’s Swara Ladder</option></select></label>
       <div class="setup-tonic"><small>My flute</small><strong>{{ sa.name }} Sa · {{ sa.frequency.toFixed(2) }} Hz</strong></div>
     </div>
-    <CustomExerciseBuilder v-if="!sarali" :cards="practiceCards(raga,scale)" :disabled="active||previewing||savingAudio" @save="addCustom" />
+    <CustomExerciseBuilder v-if="!sarali" :cards="practiceCards(raga,scale)" :disabled="active||previewing||rhythmActive||savingAudio" @save="addCustom" />
     <p v-if="customNotice" class="fine" role="status">{{ customNotice }}</p>
     <div v-if="sarali" class="exercise-panel tala-panel">
       <div class="section-top"><button class="action secondary" :disabled="active || lessonIndex===0" @click="moveLesson(-1)">← Previous</button><strong>Lesson {{ lessonIndex+1 }} of 14 · {{ completedLessons }} practiced</strong><button class="action secondary" :disabled="active || lessonIndex===13" @click="moveLesson(1)">Next →</button></div>
@@ -240,6 +246,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       </details>
       <p class="fine"><a href="https://breathemusicacademy.com/wp-content/uploads/2025/03/Level1to4-VarisaisAlankarams.pdf#page=6" target="_blank" rel="noopener">Traditional exercise reference</a> · Teaching traditions may vary.</p>
     </div>
+    <template v-if="practiceMode==='hold'">
     <div class="exercise-panel">
       <div class="setup practice-options">
         <label>Difficulty<select v-model="difficulty" :disabled="active || previewing"><option v-for="d in difficulties" :key="d.id" :value="d.id">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
@@ -311,6 +318,8 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. Optional camera recordings are saved separately on this device.</p>
     </div>
     <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings closest to the requested pitch during attempts. Silence is excluded. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
+    </template>
+    <RhythmPractice v-else :key="audioScope" :notes="rhythmNotes" :scope="audioScope+':rhythm'" :title="(exerciseName(exercise)??exercise)+' · '+sa.name" @active="rhythmActive=$event" @start="startRhythm" />
   </section>
 </template>
 <style scoped>

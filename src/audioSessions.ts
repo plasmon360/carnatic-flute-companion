@@ -1,5 +1,6 @@
 import type { TargetPoint } from './recordingAnalysis.ts'
-export type AudioSession={id:string;key:string;title:string;date:number;duration:number;audio:Blob;targets:TargetPoint[];tolerance:number|null}
+import type { RhythmResult } from './rhythmAnalysis.ts'
+export type AudioSession={id:string;key:string;title:string;date:number;duration:number;audio:Blob;targets:TargetPoint[];tolerance:number|null;rhythm?:RhythmResult}
 function openDb():Promise<IDBDatabase>{
   return new Promise((resolve,reject)=>{const request=indexedDB.open('flute-audio-library-v1',1);request.onupgradeneeded=()=>request.result.createObjectStore('recordings',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)})
 }

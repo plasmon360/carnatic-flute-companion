@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { listAudioSessions,removeAudioSession,type AudioSession } from './audioSessions'
+import RhythmResultPanel from './RhythmResultPanel.vue'
 import RecordingReview from './RecordingReview.vue'
 const props=defineProps<{scope:string;revision:number;active:boolean}>()
 const items=shallowRef<AudioSession[]>([]),selected=ref(''),error=ref('')
@@ -17,6 +18,7 @@ async function remove(){if(!current.value||!window.confirm('Delete this recordin
     <p v-if="!items.length&&!error">Your recordings will appear here after practice.</p>
     <template v-if="items.length">
       <label>Saved recording<select v-model="selected" :disabled="active"><option v-for="item in items" :key="item.id" :value="item.id">{{ new Date(item.date).toLocaleString() }} · {{ item.title }} · {{ item.duration.toFixed(1) }} s</option></select></label>
+      <RhythmResultPanel v-if="current?.rhythm&&!active" :result="current.rhythm"/>
       <RecordingReview v-if="current&&!active" :key="current.id" :audio="current.audio" :targets="current.targets" :tolerance="current.tolerance" :title="current.title"/>
       <button v-if="current&&!active" type="button" @click="remove">Delete this recording</button>
     </template>
