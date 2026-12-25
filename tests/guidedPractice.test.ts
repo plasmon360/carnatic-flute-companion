@@ -129,3 +129,20 @@ test('individual upper swaras use three separate holds and the selected raga and
   assert.equal(targets('shankarabharanam','ma',1,{tonic:0,octave:4})[0].name,'F4')
   assert.equal(steadyNoteName('three'),null)
 })
+
+
+test('absolute beginner accepts wider deviations without counting them as exact intonation or repeat attacks',async()=>{
+  const {difficultyFor,defaultDifficulty}=await import('../src/guidedPractice.ts')
+  assert.equal(defaultDifficulty,'absolute-beginner')
+  assert.equal(difficultyFor(defaultDifficulty).cents,60)
+  const s=new PracticeSession([sa,sa],0,[1,1],60)
+  for(let ms=0;ms<=1000;ms+=100)s.sample(at(sa,55),ms)
+  assert.equal(s.index,1)
+  assert.equal(s.results[0].accuracy,0)
+  for(let ms=1100;ms<=2500;ms+=100)s.sample(at(sa,55),ms)
+  assert.equal(s.needsRelease,true)
+  assert.equal(s.index,1)
+  s.sample(null,2600);s.sample(null,2700)
+  for(let ms=2800;ms<=3800;ms+=100)s.sample(at(sa,55),ms)
+  assert.equal(s.done,true)
+})

@@ -8,7 +8,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, defaultDifficulty, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import CustomExerciseBuilder from './CustomExerciseBuilder.vue'
 import { readCustomExercises, saveCustomExercise, type CustomExercise } from './customExercises'
 import { useMicrophonePitch } from './useMicrophonePitch'
@@ -45,8 +45,11 @@ function moveLesson(delta: number) { const next = choices[lessonIndex.value + de
 const initialSettings=practiceSettings(exercise.value,lastPractice?.settings)
 const repetitions=ref(initialSettings.repetitions)
 const holdSeconds=ref(initialSettings.holdSeconds)
-const difficulty=ref<Difficulty>(lastPractice?.settings?.difficulty ? initialSettings.difficulty : 'beginner')
+const difficulty=ref<Difficulty>(defaultDifficulty)
 const tolerance=computed(()=>difficultyFor(difficulty.value).cents)
+const meterRange=computed(()=>Math.max(50,tolerance.value*1.25))
+const meterBand=computed(()=>50*tolerance.value/meterRange.value)
+const meterPosition=computed(()=>50+50*Math.max(-meterRange.value,Math.min(meterRange.value,cents.value??0))/meterRange.value)
 const ladderRungs = computed(()=>{const cards=practiceCards(raga.value,props.scale),degrees=sequence.value.map(n=>n.degree);const lo=Math.min(0,...degrees),hi=Math.max(7,...degrees);return cards.filter(c=>c.degree>=lo&&c.degree<=hi)})
 const sequence = computed(() => targets(raga.value, exercise.value,repetitions.value,props.scale,currentCustom.value))
 const rhythmNotes=computed(()=>targets(raga.value,exercise.value,1,props.scale,currentCustom.value).map(n=>({frequency:n.frequency,label:n.symbols[0]+' · '+n.name,units:n.units})))
@@ -206,7 +209,6 @@ watch([raga,exercise], () => {
   const last=scaleLog.value.find(e=>e.raga===raga.value&&e.exercise===exercise.value)
   const settings=practiceSettings(exercise.value,last?.settings)
   repetitions.value=settings.repetitions;holdSeconds.value=settings.holdSeconds
-  if(last?.settings?.difficulty) difficulty.value=settings.difficulty
 })
 watch([repetitions,holdSeconds,difficulty],()=>{ reset(); tone.stop() })
 watch([bpm,speed], () => { guideStart.value = null; if (previewing.value) tone.stop() })
@@ -280,7 +282,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
           <small>Live pitch</small>
           <div class="note-big">{{ active ? reading?.nearest.name ?? '—' : '—' }}</div>
           <small>{{ active && latest !== null ? latest.toFixed(2) + ' Hz' : 'Waiting for sound' }} <span v-if="active && cents !== null"> · {{ cents > 0 ? '+' : '' }}{{ cents.toFixed(1) }} cents from target</span></small>
-          <div class="meter" :style="{ background: 'linear-gradient(90deg,#e8d7cb 0% '+(50-tolerance)+'%,#c9e6d8 '+(50-tolerance)+'% '+(50+tolerance)+'%,#e8d7cb '+(50+tolerance)+'% 100%)' }"><span class="zero"></span><span v-if="active && cents !== null" class="needle" :style="{ left: (50 + Math.max(-50,Math.min(50,cents))) + '%' }"></span></div>
+          <div class="meter" :style="{ background: 'linear-gradient(90deg,#e8d7cb 0% '+(50-meterBand)+'%,#c9e6d8 '+(50-meterBand)+'% '+(50+meterBand)+'%,#e8d7cb '+(50+meterBand)+'% 100%)' }"><span class="zero"></span><span v-if="active && cents !== null" class="needle" :style="{ left: meterPosition + '%' }"></span></div>
           <div class="meter-labels"><span>Flat</span><span>In tune ±{{ tolerance }}¢</span><span>Sharp</span></div>
           <div class="hold-label"><span>{{ release && active ? 'Stop blowing briefly' : 'Hold steady' }}{{ release && active ? '' : ' · '+(target.units*holdSeconds)+' s' }}</span><strong>{{ (progress*target.units*holdSeconds).toFixed(1) }} / {{ target.units*holdSeconds }} s</strong></div>
           <progress :value="progress" max="1" aria-label="Steady note progress"></progress>
@@ -317,7 +319,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <div v-if="lessonAttempts.length" class="table-scroll"><table><thead><tr><th>Incomplete attempt</th><th>Notes completed</th><th>Time</th><th>Note feedback</th></tr></thead><tbody><tr v-for="item in lessonAttempts" :key="item.id"><td>{{ new Date(item.date).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}) }}</td><td>{{ item.completedNotes }} / {{ item.totalNotes }}</td><td>{{ seconds(item.durationMs) }}</td><td><AttemptFeedback :attempt="item" /></td></tr></tbody></table></div>
       <p class="fine">The latest 100 attempts and completed sessions are saved on this browser only. Optional camera recordings are saved separately on this device.</p>
     </div>
-    <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings closest to the requested pitch during attempts. Silence is excluded. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
+    <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings within 50 cents of the requested pitch during attempts. Silence is excluded. Absolute beginner allows notes within 60 cents to pass; the stricter accuracy metric remains comparable with older sessions. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
     </template>
     <RhythmPractice v-else :key="audioScope" :notes="rhythmNotes" :scope="audioScope+':rhythm'" :title="(exerciseName(exercise)??exercise)+' · '+sa.name" @active="rhythmActive=$event" @start="startRhythm" />
   </section>

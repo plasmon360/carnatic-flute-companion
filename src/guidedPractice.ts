@@ -40,13 +40,15 @@ export const holdMs = 1000
 export const holdSecondOptions = [0.5,1,2,3,4,5] as const
 export const tolerance = 25
 export const difficulties = [
+  {id:'absolute-beginner',name:'Absolute beginner',cents:60},
   {id:'beginner',name:'Beginner',cents:40},
   {id:'intermediate',name:'Intermediate',cents:25},
   {id:'advanced',name:'Advanced',cents:15},
 ] as const
 export type Difficulty = typeof difficulties[number]['id']
+export const defaultDifficulty:Difficulty='absolute-beginner'
 export type PracticeSettings = {repetitions:number; holdSeconds:number; difficulty?:Difficulty}
-export function difficultyFor(id?:Difficulty) { return difficulties.find(d=>d.id===id)??difficulties[1] }
+export function difficultyFor(id?:Difficulty) { return difficulties.find(d=>d.id===id)??difficulties.find(d=>d.id==='intermediate')! }
 export function steadyNoteName(exercise:ExerciseId) {
   const basic=basicExercises.find(e=>e.id===exercise)
   return basic?.degrees.length===1 ? basic.name.replace('Steady ','') : null
@@ -115,7 +117,7 @@ export class PracticeSession {
     this.lastSample = now
     const cents = frequency && Number.isFinite(frequency) && frequency > 0 ? 1200 * Math.log2(frequency / this.frequencies[this.index]) : null
     if (this.needsRelease) {
-      this.releaseFrames = cents === null || Math.abs(cents) >= 50 ? this.releaseFrames + 1 : 0
+      this.releaseFrames = cents === null || Math.abs(cents) >= Math.max(50,this.toleranceCents+1) ? this.releaseFrames + 1 : 0
       if (this.releaseFrames >= 2) { this.needsRelease = false; this.previous = null }
       return
     }

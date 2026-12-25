@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed,onBeforeUnmount,ref,watch } from 'vue'
+import { difficulties, difficultyFor, defaultDifficulty } from './guidedPractice'
 import { useMicrophonePitch } from './useMicrophonePitch'
 import { recordSessionAudio } from './longNoteSessions'
 import { saveAudioSession,type AudioSession } from './audioSessions'
@@ -9,7 +10,7 @@ import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import PracticeCamera from './PracticeCamera.vue'
 const props=defineProps<{notes:RhythmNote[];scope:string;title:string}>()
 const emit=defineEmits<{active:[boolean];start:[]}>()
-const bpm=ref(50),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(40),latency=ref(0)
+const bpm=ref(50),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
 const preparing=ref(false),saving=ref(false),analyzeProgress=ref(0),notice=ref(''),revision=ref(0),now=ref(0),startAt=ref<number|null>(null),countInAt=ref<number|null>(null),latest=ref<number|null>(null)
 const camera=ref<InstanceType<typeof PracticeCamera>|null>(null),videoSaving=ref(false)
 const plan=computed(()=>cycle.value==='teentaal'?buildTeentaalSlots(props.notes,cycles.value,bpm.value,subdivision.value,0):buildRhythmSlots(props.notes,repetitions.value,bpm.value,subdivision.value,0))
@@ -89,7 +90,7 @@ const pitchError=computed(()=>current.value&&latest.value!==null?1200*Math.log2(
       <label>Notes per beat<select v-model.number="subdivision" :disabled="active||saving||preparing"><option :value="1">1</option><option :value="2">2</option><option :value="4">4</option></select></label>
       <label v-if="cycle==='teentaal'">Teentaal cycles<select v-model.number="cycles" :disabled="active||saving||preparing"><option v-for="n in [1,2,3,4,5,10]" :key="n" :value="n">{{ n }} × 16 beats ({{ n*16 }} beats)</option></select></label>
       <label v-else>Repeat sequence<select v-model.number="repetitions" :disabled="active||saving||preparing"><option v-for="n in [1,2,3,4,5,10]" :key="n" :value="n">{{ n }}×</option></select></label>
-      <label>Pitch tolerance<select v-model.number="pitchTolerance" :disabled="active||saving||preparing"><option :value="40">Beginner · ±40¢</option><option :value="25">Intermediate · ±25¢</option><option :value="15">Advanced · ±15¢</option></select></label>
+      <label>Pitch tolerance<select v-model.number="pitchTolerance" :disabled="active||saving||preparing"><option v-for="d in difficulties" :key="d.id" :value="d.cents">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
       <label>Beat volume <strong>{{ volume }}%</strong><input type="range" min="0" max="100" step="5" v-model.number="volume" :disabled="active||saving||preparing"></label>
     </div>
     <div class="cycle"><div class="head"><h3>{{ cycle==='teentaal'?'Teentaal':'Metronome' }}</h3><span>{{ cycle==='teentaal'?(active?'Cycle '+currentCycle+' of '+cycles+' · ':cycles*16+' beats · '):'' }}{{ duration.toFixed(1) }} s playing · 4-beat count-in</span></div>
