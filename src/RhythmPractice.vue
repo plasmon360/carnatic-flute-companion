@@ -10,7 +10,7 @@ import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import PracticeCamera from './PracticeCamera.vue'
 const props=defineProps<{notes:RhythmNote[];scope:string;title:string}>()
 const emit=defineEmits<{active:[boolean];start:[]}>()
-const bpm=ref(50),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
+const bpm=ref(60),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
 const preparing=ref(false),saving=ref(false),analyzeProgress=ref(0),notice=ref(''),revision=ref(0),now=ref(0),startAt=ref<number|null>(null),countInAt=ref<number|null>(null),latest=ref<number|null>(null)
 const camera=ref<InstanceType<typeof PracticeCamera>|null>(null),videoSaving=ref(false)
 const plan=computed(()=>cycle.value==='teentaal'?buildTeentaalSlots(props.notes,cycles.value,bpm.value,subdivision.value,0):buildRhythmSlots(props.notes,repetitions.value,bpm.value,subdivision.value,0))

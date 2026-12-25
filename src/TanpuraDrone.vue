@@ -17,7 +17,8 @@ function formatPitch(name: string) {
   return name.replace('A♭', 'G♯').replace('E♭', 'D♯')
 }
 const volume = ref(35)
-const tempo = ref(48)
+// The drone has its own gentle pluck interval, independent of Teentaal.
+const pluckIntervalSeconds = 1.25
 const playing = ref(false)
 const starting = ref(false)
 const error = ref('')
@@ -120,7 +121,7 @@ function schedule() {
       pluck(pitches[index], next, index === 3 ? 1.05 : 0.85)
     }
     index = (index + 1) % 4
-    next += 60 / tempo.value
+    next += pluckIntervalSeconds
   }
 }
 function stop() {
@@ -212,7 +213,6 @@ onUnmounted(() => {
         </select>
       </label>
       <label>Volume <input v-model.number="volume" type="range" min="0" max="100" step="1" :aria-valuetext="volume + '%'"><output>{{ volume }}%</output></label>
-      <label>Tempo <input v-model.number="tempo" type="range" min="24" max="96" step="2" :aria-valuetext="tempo + ' plucks per minute'"><output>{{ tempo }} plucks/min</output></label>
       <button v-if="selected !== scaleId(fluteScale)" class="match-scale" type="button" @click="selected = scaleId(fluteScale)">Match flute Sa ({{ pitchName(fluteScale) }})</button>
     </div>
     <p class="tanpura-detail"><span>{{ acoustic ? 'Recorded strings' : 'Synthesized drone' }}: {{ formatPitch(pa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(droneSa.name) }} · {{ formatPitch(lowSa.name) }}</span><span>Flute Sa {{ sa.frequency.toFixed(2) }} Hz</span><span v-if="acoustic">Drone Sa {{ droneSa.frequency.toFixed(2) }} Hz ({{ droneRegister === 'medium' ? 'one octave lower' : 'two octaves lower' }})</span><span>Use headphones during microphone practice.</span><a v-if="acoustic" href="https://freesound.org/people/luckylittleraven/packs/23512/" target="_blank" rel="noopener noreferrer">Sample credits (CC0)</a></p>

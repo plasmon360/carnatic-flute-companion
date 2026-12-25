@@ -33,7 +33,7 @@ const sa=computed(()=>scalePitch(props.scale))
 const scaleLog=computed(()=>log.value.filter(entry=>sameScale(entry.scale,props.scale) && isBansuriRaga(entry.raga)===!!props.bansuri))
 const lastPractice = scaleLog.value.find(entry => (choices.some(c=>c.id===entry.exercise)||(!sarali&&customExercises.value.some(c=>c.id===entry.exercise))))
 const raga = ref<PracticeRaga>(lastPractice?.raga ?? (props.bansuri?'bilawal':sarali ? 'harikambhoji' : 'shankarabharanam'))
-const exercise = ref<ExerciseId>(lastPractice?.exercise ?? (sarali ? 'sarali-1' : 'sa'))
+const exercise = ref<ExerciseId>(sarali ? (lastPractice?.exercise ?? 'sarali-1') : 'sa')
 const currentCustom=computed(()=>customExercises.value.find(c=>c.id===exercise.value))
 function addCustom(item:CustomExercise){
   if(active.value||previewing.value||rhythmActive.value)return
@@ -42,7 +42,7 @@ function addCustom(item:CustomExercise){
 }
 const lessonIndex = computed(() => choices.findIndex(e => e.id === exercise.value))
 function moveLesson(delta: number) { const next = choices[lessonIndex.value + delta]; if (next) exercise.value = next.id }
-const initialSettings=practiceSettings(exercise.value,lastPractice?.settings)
+const initialSettings=practiceSettings(exercise.value,scaleLog.value.find(entry=>entry.raga===raga.value&&entry.exercise===exercise.value)?.settings)
 const repetitions=ref(initialSettings.repetitions)
 const holdSeconds=ref(initialSettings.holdSeconds)
 const difficulty=ref<Difficulty>(defaultDifficulty)
