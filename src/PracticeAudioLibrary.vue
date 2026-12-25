@@ -12,7 +12,7 @@ async function remove(){if(!current.value||!window.confirm('Delete this recordin
 </script>
 <template>
   <section class="record-library">
-    <h2>Practice recordings</h2>
+    <h2>Practice audio recordings</h2>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!items.length&&!error">Your recordings will appear here after practice.</p>
     <template v-if="items.length">

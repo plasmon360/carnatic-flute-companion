@@ -18,3 +18,10 @@ test('missing IndexedDB fails explicitly so recordings can be downloaded instead
  await assert.rejects(storeRecording(clip),/storage unavailable/)
  await assert.rejects(deleteRecording('1'),/storage unavailable/)
 })
+
+test('shareable MP4 is preferred when available, with WebM fallback',()=>{
+ assert.equal(chooseRecordingFormat(f=>f==='video/mp4'||f.startsWith('video/webm'),true),'video/mp4')
+ assert.equal(chooseRecordingFormat(f=>f.startsWith('video/webm'),true),'video/webm;codecs=vp8,opus')
+ assert.equal(chooseRecordingFormat(()=>true,true),'video/mp4;codecs=avc1.42E01E,mp4a.40.2')
+ assert.equal(chooseRecordingFormat(()=>false,true),undefined)
+})

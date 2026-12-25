@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { chooseRecordingFormat, deleteRecording, loadRecordings, recordingFilename, storeRecording, type PracticeClip } from './practiceRecordings'
-const props=defineProps<{active:boolean; title:string}>()
-const emit=defineEmits<{ 'record-ready':[ready:boolean] }>()
+const props=defineProps<{active:boolean; title:string; autoArm?:boolean; preferMp4?:boolean}>()
+const emit=defineEmits<{ 'record-ready':[ready:boolean]; 'record-busy':[busy:boolean] }>()
 const camera=shallowRef<MediaStream|null>(null)
 const preview=ref<HTMLVideoElement|null>(null)
 const enablePending=ref(false)
@@ -15,11 +15,12 @@ const unsaved=shallowRef<PracticeClip[]>([])
 const selected=ref('')
 const replayUrl=ref('')
 const showRecordings=ref(false)
-const ready=computed(()=>!!camera.value&&armed.value&&!saving.value)
 const supported=typeof MediaRecorder!=='undefined'
+const ready=computed(()=>supported&&!!camera.value&&armed.value&&!saving.value)
 let generation=0, disposed=false
 let recorder:MediaRecorder|null=null
 watch(ready,v=>emit('record-ready',v),{immediate:true})
+watch(saving,v=>emit('record-busy',v),{immediate:true})
 watch([camera,preview],([stream,element])=>{if(element)element.srcObject=stream})
 async function enableCamera(){
   if(enablePending.value||camera.value||props.active)return
@@ -30,6 +31,7 @@ async function enableCamera(){
     const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false})
     if(id!==generation||disposed){stream.getTracks().forEach(t=>t.stop());return}
     camera.value=stream
+    if(props.autoArm)armed.value=true
     stream.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(camera.value===stream){disableCamera();notice.value='Camera disconnected. Any recorded portion will be saved.'}},{once:true}))
   }catch(e){
     if(id===generation)notice.value=(e as Error).name==='NotAllowedError'?'Camera permission was denied. You can still practice without video.':'Camera unavailable. Check your device and browser permissions.'
@@ -53,7 +55,7 @@ function startRecording(audio:MediaStream){
   const date=new Date().toISOString(), title=props.title, id=crypto.randomUUID()
   const chunks:Blob[]=[];let bytes=0;const started=performance.now()
   try{
-    const mimeType=chooseRecordingFormat(f=>MediaRecorder.isTypeSupported(f))
+    const mimeType=chooseRecordingFormat(f=>MediaRecorder.isTypeSupported(f),props.preferMp4)
     const current=new MediaRecorder(new MediaStream(tracks),{...(mimeType?{mimeType}:{}),videoBitsPerSecond:1200000})
     recorder=current
     let stoppedAt=started
@@ -68,7 +70,7 @@ function startRecording(audio:MediaStream){
       const blob=new Blob(chunks,{type:current.mimeType||chunks[0]?.type||'video/webm'})
       if(blob.size){
         const clip={id,date,title,durationMs:Math.max(0,stoppedAt-started),blob}
-        try{await storeRecording(clip);if(!disposed){clips.value=[clip,...clips.value.filter(c=>c.id!==id)];notice.value='Video saved on this device.';try{clips.value=await loadRecordings()}catch{/* The new clip is already saved. */}}}
+        try{await storeRecording(clip);if(!disposed){clips.value=[clip,...clips.value.filter(c=>c.id!==id)];notice.value='Video saved on this device. Download it to send to friends.';try{clips.value=await loadRecordings()}catch{/* The new clip is already saved. */}}}
         catch{if(!disposed){unsaved.value=[clip,...unsaved.value];notice.value='Storage is unavailable or full. Download this video before leaving the page.'}}
         if(!disposed)showRecordings.value=true
       }else if(!disposed)notice.value='No video was captured.'
@@ -86,6 +88,14 @@ function review(clip:PracticeClip){
   if(props.active)return
   if(replayUrl.value)URL.revokeObjectURL(replayUrl.value)
   selected.value=clip.id;replayUrl.value=URL.createObjectURL(clip.blob)
+}
+function canShare(clip:PracticeClip){
+  if(!navigator.share||!navigator.canShare)return false
+  try{return navigator.canShare({files:[new File([clip.blob],recordingFilename(clip),{type:clip.blob.type.split(';')[0]})]})}catch{return false}
+}
+async function share(clip:PracticeClip){
+  try{const file=new File([clip.blob],recordingFilename(clip),{type:clip.blob.type.split(';')[0]});await navigator.share({files:[file],title:clip.title})}
+  catch(e){if((e as Error).name!=='AbortError')notice.value='Could not share the video. Download it and send the file instead.'}
 }
 function download(clip:PracticeClip){
   const url=URL.createObjectURL(clip.blob);const link=document.createElement('a')
@@ -117,13 +127,13 @@ defineExpose({startRecording,stopRecording})
     <p v-if="camera&&!supported" class="camera-note">This browser supports preview but not recording.</p>
     <p v-if="camera" class="camera-note">Recording stops when practice ends or you turn the camera off. Video stays on this device. Stop practice before closing the page; download important recordings. Each clip is limited to about 150 MB.</p>
     <p v-if="notice" role="status" class="camera-note">{{ notice }}</p>
-    <button type="button" class="recordings-toggle" @click="openRecordings">{{ showRecordings?'Hide recordings':'Show saved recordings' }}</button>
+    <button type="button" class="recordings-toggle" @click="openRecordings">{{ showRecordings?'Hide videos':'Show saved videos' }}</button>
     <div v-if="showRecordings" class="clips">
       <p v-if="!allClips.length" class="camera-note">No recordings yet.</p>
       <video v-if="replayUrl&&!active" :src="replayUrl" controls playsinline aria-label="Saved practice video" :key="selected"></video>
       <div class="clip" v-for="clip in allClips" :key="clip.id">
         <div><strong>{{ clip.title }}</strong><small>{{ new Date(clip.date).toLocaleString() }} · {{ (clip.durationMs/1000).toFixed(0) }} s · {{ (clip.blob.size/1024/1024).toFixed(1) }} MB<span v-if="unsaved.some(c=>c.id===clip.id)"> · Not saved</span></small></div>
-        <div class="clip-actions"><button @click="review(clip)" :disabled="active">Play</button><button @click="download(clip)">Download</button><button @click="remove(clip)" :disabled="active">Delete</button></div>
+        <div class="clip-actions"><button @click="review(clip)" :disabled="active">Play</button><button @click="download(clip)">Download video</button><button v-if="canShare(clip)" @click="share(clip)">Share</button><button @click="remove(clip)" :disabled="active">Delete</button></div>
       </div>
     </div>
   </section>

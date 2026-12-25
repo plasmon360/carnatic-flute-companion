@@ -1,7 +1,8 @@
 export type PracticeClip = { id:string; title:string; date:string; durationMs:number; blob:Blob }
 export const recordingFormats=['video/webm;codecs=vp8,opus','video/webm','video/mp4'] as const
-export function chooseRecordingFormat(supports:(format:string)=>boolean) {
-  return recordingFormats.find(supports)
+export function chooseRecordingFormat(supports:(format:string)=>boolean,preferMp4=false) {
+  const formats=preferMp4?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4',...recordingFormats.filter(f=>f!=='video/mp4')]:recordingFormats
+  return formats.find(supports)
 }
 export function recordingFilename(clip:Pick<PracticeClip,'date'|'title'|'blob'>) {
   const name=clip.title.replace(/[^a-zA-Z0-9-]+/g,'-').replace(/^-|-$/g,'')||'practice'
