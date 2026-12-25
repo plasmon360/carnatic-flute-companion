@@ -59,7 +59,7 @@ test('Steady Sa completes three separate holds and its result survives reload an
   const progress=summarizeProgress(readHistory(storage),'shankarabharanam','sa')
   assert.equal(progress.sessions.length,1)
   assert.equal(progress.best,100)
-  assert.equal(progress.swaras[0].count,3)
+  assert.equal(progress.swaras.find(s=>s.offset===0)?.count,3)
 })
 
 test('incomplete checkpoints retain accepted note metrics without inflating completed scores', async ()=>{

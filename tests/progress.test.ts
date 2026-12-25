@@ -8,13 +8,13 @@ function session(date:string, raga:PracticeRaga='shankarabharanam', exercise:Exe
 test('empty history shows no fabricated scores or mastery',()=>{
   const s=summarizeProgress([],'shankarabharanam')
   assert.equal(s.best,null);assert.equal(s.practiced,0);assert.equal(s.weakest,null)
-  assert.equal(s.swaras.length,8);assert.ok(s.swaras.every(n=>n.score===null))
+  assert.equal(s.swaras.length,14);assert.deepEqual(s.swaras.map(n=>n.offset),[-5,-3,-1,0,2,4,5,7,9,11,12,14,16,17]);assert.ok(s.swaras.every(n=>n.score===null))
 })
 test('groups by raga and exercise and detects repeated swara',()=>{
   const a=session('2026-01-01'), b=session('2026-01-02'), c=session('2026-01-03','mayamalavagowla')
   const s=summarizeProgress([b,c,a],'shankarabharanam','three')
   assert.equal(s.sessions.length,2);assert.equal(s.durationMs,20000);assert.equal(s.practiced,3)
-  assert.equal(s.weakest?.symbol,'R₂');assert.equal(s.weakest?.count,4);assert.equal(s.recommended?.id,'two')
+  assert.equal(s.weakest?.symbol,'R₂');assert.equal(s.weakest?.count,4);assert.equal(s.recommended?.id,'ri')
   assert.equal(s.swaras.find(n=>n.symbol==='G₃')?.score,80)
   assert.equal(s.swaras.find(n=>n.symbol==='M₁')?.score,null)
   assert.equal(summarizeProgress([a],'shankarabharanam','two').sessions.length,0)

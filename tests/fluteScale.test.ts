@@ -50,6 +50,6 @@ test('old F5 logs and newly saved scale logs stay separate',()=>{
   assert.equal(entryTargets(legacy)[0].name,'F5')
   assert.equal(entryTargets(newer)[0].name,'C4')
   assert.equal(summarizeProgress(log,'shankarabharanam','all',c4).sessions.length,1)
-  assert.equal(summarizeProgress(log,'shankarabharanam','all',c4).swaras[0].pitch,'C4')
+  assert.equal(summarizeProgress(log,'shankarabharanam','all',c4).swaras.find(s=>s.offset===0)?.pitch,'C4')
   assert.equal(summarizeProgress(log,'shankarabharanam').sessions.length,1)
 })
