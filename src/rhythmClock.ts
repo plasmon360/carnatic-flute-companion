@@ -1,4 +1,6 @@
 import {teenTaalBols} from './rhythmAnalysis.ts'
+export const countInBeatOptions=[4,8,12,16] as const
+export const defaultCountInBeats=8
 export type RhythmClock={startAt:number;countInAt:number;stop:()=>void}
 function hit(context:AudioContext,output:GainNode,at:number,frequency:number,length:number,level:number){
   const osc=context.createOscillator(),env=context.createGain()
@@ -6,8 +8,8 @@ function hit(context:AudioContext,output:GainNode,at:number,frequency:number,len
   env.gain.setValueAtTime(.0001,at);env.gain.exponentialRampToValueAtTime(Math.max(.0002,level),at+.003);env.gain.exponentialRampToValueAtTime(.0001,at+length)
   osc.connect(env);env.connect(output);osc.start(at);osc.stop(at+length+.015)
 }
-export function startRhythmClock(context:AudioContext,bpm:number,cycle:'teentaal'|'metronome',volume:number,duration:number):RhythmClock{
-  const beatSeconds=60/bpm,count=4,lead=.18
+export function startRhythmClock(context:AudioContext,bpm:number,cycle:'teentaal'|'metronome',volume:number,duration:number,count=defaultCountInBeats):RhythmClock{
+  const beatSeconds=60/bpm,lead=.18
   const countAudio=context.currentTime+lead,startAudio=countAudio+count*beatSeconds
   const countInAt=performance.now()+lead*1000,startAt=countInAt+count*beatSeconds*1000
   const output=context.createGain();output.gain.value=Math.max(0,Math.min(1,volume))*.25;output.connect(context.destination)

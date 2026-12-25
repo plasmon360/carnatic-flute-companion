@@ -5,12 +5,12 @@ import { useMicrophonePitch } from './useMicrophonePitch'
 import { recordSessionAudio } from './longNoteSessions'
 import { saveAudioSession,type AudioSession } from './audioSessions'
 import { buildRhythmSlots,buildTeentaalSlots,rhythmFrames,scoreRhythm,teenTaalBols,type RhythmNote,type RhythmSlot } from './rhythmAnalysis'
-import { startRhythmClock,type RhythmClock } from './rhythmClock'
+import { startRhythmClock,countInBeatOptions,defaultCountInBeats,type RhythmClock } from './rhythmClock'
 import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import PracticeCamera from './PracticeCamera.vue'
 const props=defineProps<{notes:RhythmNote[];scope:string;title:string}>()
 const emit=defineEmits<{active:[boolean];start:[]}>()
-const bpm=ref(60),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
+const bpm=ref(60),countInBeats=ref(defaultCountInBeats),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
 const preparing=ref(false),saving=ref(false),analyzeProgress=ref(0),notice=ref(''),revision=ref(0),now=ref(0),startAt=ref<number|null>(null),countInAt=ref<number|null>(null),latest=ref<number|null>(null)
 const camera=ref<InstanceType<typeof PracticeCamera>|null>(null),videoSaving=ref(false)
 const plan=computed(()=>cycle.value==='teentaal'?buildTeentaalSlots(props.notes,cycles.value,bpm.value,subdivision.value,0):buildRhythmSlots(props.notes,repetitions.value,bpm.value,subdivision.value,0))
@@ -18,7 +18,7 @@ const duration=computed(()=>{const last=plan.value.at(-1);return last?(cycle.val
 const elapsed=computed(()=>startAt.value===null?0:(now.value-startAt.value)/1000)
 const currentIndex=computed(()=>elapsed.value<0?0:Math.max(0,Math.min(plan.value.length-1,plan.value.findIndex(s=>elapsed.value<s.at+s.duration)<0?plan.value.length-1:plan.value.findIndex(s=>elapsed.value<s.at+s.duration))))
 const current=computed(()=>plan.value[currentIndex.value])
-const count=computed(()=>countInAt.value===null||now.value<countInAt.value?4:Math.max(1,Math.ceil(-elapsed.value*bpm.value/60)))
+const count=computed(()=>countInAt.value===null||now.value<countInAt.value?countInBeats.value:Math.min(countInBeats.value,Math.max(1,Math.ceil(-elapsed.value*bpm.value/60))))
 const activeBeat=computed(()=>startAt.value===null||elapsed.value<0||elapsed.value>=duration.value?-1:Math.floor(elapsed.value*bpm.value/60)%(cycle.value==='teentaal'?16:4))
 const currentCycle=computed(()=>Math.min(cycles.value,Math.floor(Math.max(0,elapsed.value)*bpm.value/60/16)+1))
 const progress=computed(()=>Math.min(1,Math.max(0,elapsed.value/Math.max(.01,duration.value))))
@@ -57,7 +57,7 @@ function listen(stream:MediaStream){
     recorder=recordSessionAudio(stream);recordAt=performance.now()
     const tempo=bpm.value,division=subdivision.value,pattern=cycle.value
     const total=duration.value
-    clock=startRhythmClock(context,tempo,pattern,volume.value/100,total)
+    clock=startRhythmClock(context,tempo,pattern,volume.value/100,total,countInBeats.value)
     startAt.value=clock.startAt;countInAt.value=clock.countInAt;now.value=performance.now()
     const offset=(clock.startAt-recordAt)/1000
     slots=plan.value.map(s=>({...s,at:s.at+offset}))
@@ -87,15 +87,16 @@ const pitchError=computed(()=>current.value&&latest.value!==null?1200*Math.log2(
     <div class="rhythm-settings">
       <label>Beat guide<select v-model="cycle" :disabled="active||saving||preparing"><option value="teentaal">Teentaal · 16 beats</option><option value="metronome">Metronome · 4 beats</option></select></label>
       <label>Tempo <strong>{{ bpm }} BPM</strong><input type="range" min="30" max="120" step="5" v-model.number="bpm" :disabled="active||saving||preparing"></label>
+      <label>Count-in<select v-model.number="countInBeats" :disabled="active||saving||preparing"><option v-for="n in countInBeatOptions" :key="n" :value="n">{{ n }} beats · {{ Number((n*60/bpm).toFixed(1)) }} s</option></select></label>
       <label>Notes per beat<select v-model.number="subdivision" :disabled="active||saving||preparing"><option :value="1">1</option><option :value="2">2</option><option :value="4">4</option></select></label>
       <label v-if="cycle==='teentaal'">Teentaal cycles<select v-model.number="cycles" :disabled="active||saving||preparing"><option v-for="n in [1,2,3,4,5,10]" :key="n" :value="n">{{ n }} × 16 beats ({{ n*16 }} beats)</option></select></label>
       <label v-else>Repeat sequence<select v-model.number="repetitions" :disabled="active||saving||preparing"><option v-for="n in [1,2,3,4,5,10]" :key="n" :value="n">{{ n }}×</option></select></label>
       <label>Pitch tolerance<select v-model.number="pitchTolerance" :disabled="active||saving||preparing"><option v-for="d in difficulties" :key="d.id" :value="d.cents">{{ d.name }} · ±{{ d.cents }}¢</option></select></label>
       <label>Beat volume <strong>{{ volume }}%</strong><input type="range" min="0" max="100" step="5" v-model.number="volume" :disabled="active||saving||preparing"></label>
     </div>
-    <div class="cycle"><div class="head"><h3>{{ cycle==='teentaal'?'Teentaal':'Metronome' }}</h3><span>{{ cycle==='teentaal'?(active?'Cycle '+currentCycle+' of '+cycles+' · ':cycles*16+' beats · '):'' }}{{ duration.toFixed(1) }} s playing · 4-beat count-in</span></div>
+    <div class="cycle"><div class="head"><h3>{{ cycle==='teentaal'?'Teentaal':'Metronome' }}</h3><span>{{ cycle==='teentaal'?(active?'Cycle '+currentCycle+' of '+cycles+' · ':cycles*16+' beats · '):'' }}{{ duration.toFixed(1) }} s playing · {{ countInBeats }}-beat count-in</span></div>
       <div class="rhythm-beats" :class="{four:cycle==='metronome'}"><div v-for="(bol,i) in cycle==='teentaal'?teenTaalBols:['Beat','Beat','Beat','Beat']" :key="i" :class="{lit:active&&activeBeat===i,accent:i%4===0,khali:cycle==='teentaal'&&i===8}"><small>{{ i+1 }}{{ cycle==='teentaal'&&i===0?' · Sam':cycle==='teentaal'&&i===8?' · Khali':'' }}</small><strong>{{ bol }}</strong></div></div>
-      <div class="count" :class="{playing:active&&elapsed>=0}"><span v-if="active&&startAt!==null&&elapsed<0">Count in</span><strong>{{ active&&startAt!==null&&elapsed<0?count:current?.label??'—' }}</strong><small v-if="active&&elapsed>=0">{{ pitchError===null?'Waiting for flute':(pitchError>0?'+':'')+pitchError.toFixed(0)+'¢' }}</small></div>
+      <div class="count" :class="{playing:active&&elapsed>=0}"><span v-if="active&&startAt!==null&&elapsed<0">Get ready · position your fingers</span><strong>{{ active&&startAt!==null&&elapsed<0?count:current?.label??'—' }}</strong><small v-if="active&&elapsed>=0">{{ pitchError===null?'Waiting for flute':(pitchError>0?'+':'')+pitchError.toFixed(0)+'¢' }}</small></div>
       <div class="notes"><span v-for="item in shownNotes" :key="item.index" :class="{selected:active&&elapsed>=0&&item.index===currentIndex,passed:active&&item.index<currentIndex}">{{ item.slot.label }}</span></div>
       <progress :value="progress" max="1"></progress>
       <div class="head"><span role="status">{{ status }}</span><button v-if="active" type="button" @click="end">Stop &amp; save</button><button v-else type="button" :disabled="saving||preparing||videoSaving||!notes.length" @click="begin">Start rhythm practice</button></div>
