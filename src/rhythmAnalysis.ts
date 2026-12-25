@@ -2,7 +2,7 @@ import { detectPitch } from './pitchDetector.ts'
 export type RhythmNote={frequency:number;label:string;units:number}
 export type RhythmSlot={at:number;duration:number;frequency:number;label:string;beat:number}
 export type RhythmFrame={at:number;frequency:number|null;db:number}
-export type RhythmRow={label:string;beat:number;at:number;offsetMs:number|null;timing:'on beat'|'early'|'late'|'missed';pitchPercent:number}
+export type RhythmRow={label:string;beat:number;at:number;offsetMs:number|null;timing:'on beat'|'early'|'late'|'missed';pitchPercent:number;timingToleranceMs?:number}
 export type RhythmResult={bpm:number;subdivision:number;cycle:'teentaal'|'metronome';pitchScore:number;timingScore:number;meanErrorMs:number|null;rows:RhythmRow[];complete:boolean}
 export const teenTaalBols=['Dha','Dhin','Dhin','Dha','Dha','Dhin','Dhin','Dha','Dha','Tin','Tin','Ta','Ta','Dhin','Dhin','Dha']
 export function buildRhythmSlots(notes:readonly RhythmNote[],repetitions:number,bpm:number,subdivision:number,start:number){
@@ -44,6 +44,14 @@ export function pitchAttacks(frames:readonly RhythmFrame[]){
   }
   return attacks
 }
+export function timingToleranceMs(durationSeconds:number){return Math.min(120,durationSeconds*250)}
+/** Older sessions didn't store per-note tolerances; adjacent planned attacks give their duration. */
+export function rowTimingToleranceMs(result:RhythmResult,index:number){
+  const row=result.rows[index],next=result.rows[index+1]
+  if(row.timingToleranceMs!==undefined)return row.timingToleranceMs
+  const duration=next&&next.at>row.at?next.at-row.at:60/result.bpm/result.subdivision
+  return timingToleranceMs(duration)
+}
 export function scoreRhythm(slots:readonly RhythmSlot[],frames:readonly RhythmFrame[],duration:number,bpm:number,subdivision:number,cycle:RhythmResult['cycle'],tolerance:number,offsetMs=0):RhythmResult{
   const eligible=slots.filter(s=>s.at+s.duration<=duration+0.025)
   const attacks=pitchAttacks(frames),used=new Set<number>(),rows:RhythmRow[]=[]
@@ -56,13 +64,13 @@ export function scoreRhythm(slots:readonly RhythmSlot[],frames:readonly RhythmFr
       if(!used.has(i)&&Math.abs(delta)<=matchWindow&&close(attack.frequency,slot.frequency)&&Math.abs(delta)<Math.abs(error)){best=i;error=delta}
     }
     if(best>=0)used.add(best)
-    const threshold=Math.min(.12,slot.duration*.25)
+    const thresholdMs=timingToleranceMs(slot.duration),threshold=thresholdMs/1000
     const timing=best<0?'missed':Math.abs(error)<=threshold?'on beat':error<0?'early':'late'
     // Assess the interior of each fixed slot, not the neighboring attack transition.
     const edge=Math.min(.045,slot.duration*.15)
     const samples=frames.filter(f=>f.at-calibration>=slot.at+edge&&f.at-calibration<slot.at+slot.duration-edge)
     const pct=samples.length?100*samples.filter(f=>f.frequency!==null&&Math.abs(cents(f.frequency,slot.frequency))<=tolerance).length/samples.length:0
-    rows.push({label:slot.label,beat:slot.beat,at:slot.at,offsetMs:best<0?null:Math.round(error*1000),timing,pitchPercent:Math.round(pct)})
+    rows.push({label:slot.label,beat:slot.beat,at:slot.at,offsetMs:best<0?null:Math.round(error*1000),timing,pitchPercent:Math.round(pct),timingToleranceMs:thresholdMs})
   }
   const matched=rows.flatMap(r=>r.offsetMs===null?[]:[Math.abs(r.offsetMs)])
   return {bpm,subdivision,cycle,pitchScore:rows.length?Math.round(rows.reduce((s,r)=>s+r.pitchPercent,0)/rows.length):0,timingScore:rows.length?Math.round(100*rows.filter(r=>r.timing==='on beat').length/rows.length):0,meanErrorMs:matched.length?Math.round(matched.reduce((a,b)=>a+b,0)/matched.length):null,rows,complete:eligible.length===slots.length}
