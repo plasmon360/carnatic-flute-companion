@@ -1,6 +1,5 @@
 import { defaultScale, sameScale, type FluteScale } from './fluteScale.ts'
-import { fingeringCards } from './fingeringChart.ts'
-import { exercises, targets, entryTargets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
+import { exercises, practiceCards, targets, entryTargets, type ExerciseId, type PracticeRaga, type PracticeResult, type NoteResult, type PracticeLogEntry } from './guidedPractice.ts'
 
 const average = (values: number[]) => values.length ? values.reduce((sum, n) => sum+n, 0)/values.length : null
 const rounded = (value: number | null) => value === null ? null : Math.round(value)
@@ -17,7 +16,7 @@ export function summarizeProgress(history: PracticeResult[], raga: PracticeRaga,
     Number.isFinite(s.durationMs) && s.durationMs >= 0 &&
     exercises.some(e => e.id === s.exercise) && s.notes.length === entryTargets(s).length && s.notes.every(validNote))
     .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
-  const cards = fingeringCards(raga, true,scale)
+  const cards = practiceCards(raga,scale)
   const swaras = cards.map(card => {
     const observations = sessions.flatMap((session, i) => entryTargets(session).flatMap((target,j) =>
       target.offset === card.offset ? [{ note: session.notes[j], session: i }] : []))

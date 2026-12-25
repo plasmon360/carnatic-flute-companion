@@ -1,14 +1,30 @@
-import { defaultScale, normalizeScale, type FluteScale } from './fluteScale.ts'
+import { defaultScale, normalizeScale, scalePitch, type FluteScale } from './fluteScale.ts'
 import { fingeringCards, ragas, type RagaId } from './fingeringChart.ts'
 import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
 export type PracticeRaga = Exclude<RagaId, 'all'|'bansuri-all'>
 export const basicExercises = [
+  { id: 'lower-pa', name: 'Steady Lower Pa', degrees: [-3] },
+  { id: 'lower-dha', name: 'Steady Lower Dha', degrees: [-2] },
+  { id: 'lower-ni', name: 'Steady Lower Ni', degrees: [-1] },
   { id: 'sa', name: 'Steady Sa', degrees: [0] },
+  { id: 'ri', name: 'Steady Ri', degrees: [1] },
+  { id: 'ga', name: 'Steady Ga', degrees: [2] },
   { id: 'ma', name: 'Steady Ma', degrees: [3] },
   { id: 'pa', name: 'Steady Pa', degrees: [4] },
   { id: 'dha', name: 'Steady Dha', degrees: [5] },
   { id: 'ni', name: 'Steady Ni', degrees: [6] },
+  { id: 'upper-sa', name: 'Steady Upper Sa', degrees: [7] },
+  { id: 'upper-ri', name: 'Steady Upper Ri', degrees: [8] },
+  { id: 'upper-ga', name: 'Steady Upper Ga', degrees: [9] },
+  { id: 'upper-ma', name: 'Steady Upper Ma', degrees: [10] },
+  { id: 'lower-to-sa', name: 'Lower Pa to Sa and back', degrees: [-3,-2,-1,0,-1,-2,-3] },
+  { id: 'lower-ni-sa', name: 'Lower Ni to Sa and Ri', degrees: [-1,0,1,0,-1] },
+  { id: 'upper-sa-ma', name: 'Upper Sa to Ma and back', degrees: [7,8,9,10,9,8,7] },
+  { id: 'sa-octaves', name: 'Sa octave jumps', degrees: [0,7,0,7,0] },
+  { id: 'pa-octaves', name: 'Lower Pa and middle Pa', degrees: [-3,4,-3,4,-3] },
+  { id: 'octave-transition', name: 'Ni to upper Sa and Ri', degrees: [6,7,8,7,6] },
+  { id: 'extended-scale', name: 'Extended scale · lower Pa to upper Ma', degrees: [-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10,9,8,7,6,5,4,3,2,1,0,-1,-2,-3] },
   { id: 'two', name: 'Sa and Ri', degrees: [0,1,0,1] },
   { id: 'three', name: 'Three-note pattern', degrees: [0,1,2,0,1,2] },
   { id: 'return', name: 'Up and back', degrees: [0,1,2,1,0] },
@@ -43,13 +59,26 @@ export function practiceSettings(exercise:ExerciseId, settings?:PracticeSettings
     difficulty:difficultyFor(settings?.difficulty).id,
   }
 }
+/** Guided practice spans lower Pa–Ni, middle Sa–Ni, and upper Sa–Ma.
+ * Octave-shifted fingerings are reference starting points, never claimed as calibrated. */
+export function practiceCards(raga:PracticeRaga,scale:FluteScale=defaultScale) {
+  const middle=fingeringCards(raga,true,scale)
+  return Array.from({length:14},(_,i)=>{
+    const degree=i-3, register=degree<0?'Lower':degree>=7?'Upper':'Middle'
+    if(degree>=0&&degree<=7)return {...middle[degree],degree,register}
+    const base=middle[((degree%7)+7)%7]
+    const offset=base.offset+12*Math.floor(degree/7)
+    const symbols=base.symbols.map(s=>degree<0?s+'\u0323':s+'′')
+    return {...base,offset,symbols,degree,register,air:degree<0?'Normal':'Faster',reported:false,...scalePitch(scale,offset)}
+  })
+}
 export function targets(raga: PracticeRaga, exercise: ExerciseId, repetitions=defaultRepetitions(exercise), scale:FluteScale=defaultScale) {
-  const cards = fingeringCards(raga,true,scale)
+  const cards = practiceCards(raga,scale)
   const lesson = saraliExercises.find(e=>e.id===exercise)
   const notes = lesson ? parseSarali(lesson.lines) : basicExercises.find(e=>e.id===exercise)!.degrees.map((degree,i)=>({degree,units:1,startUnit:i,line:0,column:i}))
   const count=practiceSettings(exercise,{repetitions,holdSeconds:1}).repetitions
   const units=notes.reduce((sum,n)=>sum+n.units,0)
-  return Array.from({length:count},(_,rep)=>notes.map(n=>({...cards[n.degree],...n,startUnit:n.startUnit+rep*units,line:n.line+rep*(lesson?.lines.length??1),repetition:rep+1}))).flat()
+  return Array.from({length:count},(_,rep)=>notes.map(n=>({...cards[n.degree+3],...n,startUnit:n.startUnit+rep*units,line:n.line+rep*(lesson?.lines.length??1),repetition:rep+1}))).flat()
 }
 export function entryTargets(entry:Pick<PracticeLogEntry,'raga'|'exercise'|'settings'|'scale'>) {
   return targets(entry.raga,entry.exercise,practiceSettings(entry.exercise,entry.settings).repetitions,normalizeScale(entry.scale))
