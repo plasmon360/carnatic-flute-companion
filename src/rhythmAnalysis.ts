@@ -14,6 +14,18 @@ export function buildRhythmSlots(notes:readonly RhythmNote[],repetitions:number,
   }
   return slots
 }
+/** Fill exactly the requested number of 16-beat cycles, looping the exercise. */
+export function buildTeentaalSlots(notes:readonly RhythmNote[],cycles:number,bpm:number,subdivision:number,start:number){
+  const slots:RhythmSlot[]=[];let unit=0,index=0
+  const limit=16*subdivision*cycles,unitSeconds=60/bpm/subdivision
+  if(!notes.length||notes.some(n=>!Number.isFinite(n.units)||n.units<=0)||!Number.isFinite(limit)||limit<=0)return slots
+  while(unit<limit){
+    const note=notes[index++%notes.length],length=Math.min(note.units,limit-unit)
+    slots.push({at:start+unit*unitSeconds,duration:length*unitSeconds,frequency:note.frequency,label:note.label,beat:unit/subdivision+1})
+    unit+=length
+  }
+  return slots
+}
 const cents=(a:number,b:number)=>1200*Math.log2(a/b)
 const close=(a:number,b:number)=>Math.abs(cents(a,b))<=80
 /** Pitch changes or a new voiced onset after a brief release. Two observed frames

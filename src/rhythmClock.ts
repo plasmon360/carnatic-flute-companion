@@ -11,9 +11,10 @@ export function startRhythmClock(context:AudioContext,bpm:number,cycle:'teentaal
   const countAudio=context.currentTime+lead,startAudio=countAudio+count*beatSeconds
   const countInAt=performance.now()+lead*1000,startAt=countInAt+count*beatSeconds*1000
   const output=context.createGain();output.gain.value=Math.max(0,Math.min(1,volume))*.25;output.connect(context.destination)
+  const totalBeats=Math.ceil(duration/beatSeconds-1e-8)
   let next=-count,stopped=false
   function schedule(){
-    while(!stopped&&startAudio+next*beatSeconds<context.currentTime+.15&&next*beatSeconds<duration){
+    while(!stopped&&startAudio+next*beatSeconds<context.currentTime+.15&&next<totalBeats){
       const at=startAudio+next*beatSeconds
       if(at>=context.currentTime-.01){
         if(next<0||cycle==='metronome'){hit(context,output,at,next===0||next%4===0?1050:750,.065,.7)}
