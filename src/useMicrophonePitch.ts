@@ -1,5 +1,5 @@
 import { computed, inject, onUnmounted, ref, shallowRef, watch, type InjectionKey } from 'vue'
-import { detectPitch } from './pitchDetector.ts'
+import { createPitchTracker } from './pitchDetector.ts'
 
 export type MicrophoneFrame = { frequency: number | null; timestamp: number; levelDbfs: number }
 // App owns the single stream and analysis loop for the entire site.
@@ -72,6 +72,7 @@ export function createMicrophonePitch(onStart: () => void) {
       const samples = new Float32Array(analyser.fftSize)
       const spectrum = new Float32Array(analyser.frequencyBinCount)
       let recent: number[] = []
+      const tracker=createPitchTracker()
       state.value = 'listening'
       for (const track of localStream.getAudioTracks()) {
         track.addEventListener('ended', () => {
@@ -81,7 +82,7 @@ export function createMicrophonePitch(onStart: () => void) {
       }
       timer = setInterval(() => {
         analyser.getFloatTimeDomainData(samples)
-        const estimate = detectPitch(samples, localContext.sampleRate)
+        const estimate = tracker.sample(samples, localContext.sampleRate, performance.now()/1000)
         // RMS level of the same microphone frame, excluding DC offset.
         let mean = 0
         let power = 0
@@ -127,6 +128,7 @@ export function createMicrophonePitch(onStart: () => void) {
         diagnostics.value = [
           `Displayed: ${frequency.value.toFixed(2)} Hz`,
           `Current estimate: ${estimate.frequency.toFixed(2)} Hz`,
+          `Octave ambiguity: ${estimate.octaveAdjusted?'upper resonance retained':'no correction'}`,
           `Sample rate: ${localContext.sampleRate} Hz; window: ${analyser.fftSize} samples; input rate: ${settings?.sampleRate ?? 'unknown'} Hz`,
           `Microphone processing: noise suppression ${setting(settings?.noiseSuppression)}, echo cancellation ${setting(settings?.echoCancellation)}, auto gain ${setting(settings?.autoGainControl)}`,
           `Half-frequency (${(estimate.frequency / 2).toFixed(2)} Hz): ${near(estimate.frequency / 2)} relative to strongest peak`,

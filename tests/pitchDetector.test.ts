@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { detectPitch, describePitch } from '../src/pitchDetector.ts'
+import { detectPitch, describePitch, createPitchTracker } from '../src/pitchDetector.ts'
 
 function waveform(frequency: number, sampleRate: number, harmonics = false) {
   return Float32Array.from({ length: 4096 }, (_, i) => {
@@ -112,4 +112,33 @@ test('no false octave shift for noisy genuine high notes with longer windows', (
       }
     }
   }
+})
+
+
+test('upper Pa and Dha stay high when the prior register and current upper resonance agree',()=>{
+  for(const rate of [44100,48000,12000])for(const base of [311.127,349.228]){
+    const length=Math.round(rate*.17)
+    const upper=harmonicSignal(base*2,rate,.25,.02,.015,.003,length)
+    const ambiguous=harmonicSignal(base,rate,.014,.25,.004,.006,length)
+    const tracker=createPitchTracker()
+    assert.ok(Math.abs(tracker.sample(upper,rate,0)!.frequency/base/2-1)<.01)
+    assert.ok(Math.abs(detectPitch(ambiguous,rate)!.frequency/base-1)<.01)
+    const estimate=tracker.sample(ambiguous,rate,.1)!
+    assert.ok(Math.abs(estimate.frequency/base/2-1)<.01)
+    assert.equal(estimate.octaveAdjusted,true)
+  }
+})
+
+test('clear lower notes and actual octave jumps still register, including after silence',()=>{
+  const rate=48000,base=311.127,tracker=createPitchTracker()
+  const high=harmonicSignal(base*2,rate,.25,.02,.01,0,8192)
+  const low=harmonicSignal(base,rate,.16,.25,.03,0,8192)
+  assert.ok(tracker.sample(high,rate,0)!.frequency>600)
+  assert.ok(tracker.sample(low,rate,.1)!.frequency<320)
+  assert.ok(tracker.sample(low,rate,.2)!.frequency<320)
+  assert.ok(tracker.sample(low,rate,.3)!.frequency<320)
+  assert.ok(tracker.sample(high,rate,.4)!.frequency>600)
+  assert.equal(tracker.sample(null,rate,.5),null)
+  const weakLower=harmonicSignal(base,rate,.008,.25,.002,0,8192)
+  assert.ok(tracker.sample(weakLower,rate,2.5)!.frequency<320)
 })

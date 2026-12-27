@@ -1,4 +1,4 @@
-import { detectPitch } from './pitchDetector.ts'
+import { createPitchTracker } from './pitchDetector.ts'
 export type TargetPoint={at:number;frequency:number;label:string}
 export type AnalysisFrame={at:number;frequency:number|null;hnr:number|null;hiss:number|null;spectrum:Float32Array}
 export type RecordingAnalysis={duration:number;frames:AnalysisFrame[];waveform:{min:number;max:number}[];binHz:number;maxHz:number;peakPower:number;hnr:number|null;hiss:number|null;pitchCoverage:number}
@@ -58,10 +58,11 @@ export async function analyzeMono(data:Float32Array,sampleRate:number,progress?:
   }
   const stride=Math.max(0.12,duration/1000),count=Math.max(1,Math.ceil(duration/stride))
   const frames:AnalysisFrame[]=[];let peakPower=1e-15
+  const tracker=createPitchTracker()
   for(let i=0;i<count;i++){
     const at=Math.min(duration,(i+0.5)*stride),start=Math.round(at*rate-n/2),window=new Float32Array(n)
     for(let j=0;j<n;j++)window[j]=mono[start+j]??0
-    const pitch=detectPitch(downsample(window,pitchFactor),pitchRate)?.frequency??null
+    const pitch=tracker.sample(downsample(window,pitchFactor),pitchRate,at)?.frequency??null
     const power=powerSpectrum(window),spectrum=power.slice(0,Math.floor(maxHz/binHz)+1)
     for(const p of spectrum)peakPower=Math.max(peakPower,p)
     frames.push({at,frequency:pitch,...tonalMetrics(power,binHz,pitch),spectrum})

@@ -1,4 +1,4 @@
-import { detectPitch } from './pitchDetector.ts'
+import { createPitchTracker } from './pitchDetector.ts'
 export type RhythmNote={frequency:number;label:string;units:number}
 export type RhythmSlot={at:number;duration:number;frequency:number;label:string;beat:number}
 export type RhythmFrame={at:number;frequency:number|null;db:number}
@@ -83,11 +83,12 @@ export async function rhythmFrames(blob:Blob,onProgress?:(n:number)=>void){
     const source=decoded.getChannelData(0),mono=new Float32Array(Math.floor(source.length/factor))
     for(let i=0;i<mono.length;i++){let v=0;for(let j=0;j<factor;j++)v+=source[i*factor+j];mono[i]=v/factor}
     const size=Math.round(rate*.075),half=Math.floor(size/2),hop=Math.max(1,Math.round(rate*.02)),frames:RhythmFrame[]=[]
+    const tracker=createPitchTracker()
     for(let i=half;i<mono.length-half;i+=hop){
       const slice=mono.subarray(i-half,i-half+size)
       let power=0;for(const v of slice)power+=v*v
       const db=10*Math.log10(Math.max(1e-12,power/slice.length))
-      const p=db>-65?detectPitch(slice,rate):null
+      const p=tracker.sample(db>-65?slice:null,rate,i/rate)
       frames.push({at:i/rate,frequency:p?.frequency??null,db})
       if(frames.length%64===0){onProgress?.(i/mono.length);await new Promise<void>(resolve=>setTimeout(resolve,0))}
     }

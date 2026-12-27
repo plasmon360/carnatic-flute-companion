@@ -1,6 +1,6 @@
 import { noteAt, swaras } from './swaras.ts'
 
-export type PitchEstimate = { frequency: number; confidence: number }
+export type PitchEstimate = { frequency: number; confidence: number; octaveAdjusted?: boolean }
 
 /** Hann-windowed spectral amplitude; nearby bins help reject leakage/noise. */
 function spectralAmplitude(samples: Float32Array, sampleRate: number, frequency: number) {
@@ -24,7 +24,7 @@ function refinedLag(difference: Float32Array, lag: number) {
 }
 
 /** YIN-style periodicity detector for one steady note, not chords or speech. */
-export function detectPitch(samples: Float32Array, sampleRate: number): PitchEstimate | null {
+export function detectPitch(samples: Float32Array, sampleRate: number, previousFrequency: number | null = null): PitchEstimate | null {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0 || samples.length < 128) return null
   const size = Math.floor(samples.length / 2)
   const minLag = Math.max(2, Math.floor(sampleRate / 2500))
@@ -92,9 +92,58 @@ export function detectPitch(samples: Float32Array, sampleRate: number): PitchEst
       if (oddEvidence) best = candidate
     }
   }
+  // A flute can briefly contain a weak subharmonic while the upper resonance
+  // stays dominant. Only resolve this ambiguity toward a previously heard upper
+  // pitch when the current frame also has a strong, periodic upper component.
+  // With no prior note (including after silence), retain the ordinary detector.
+  let octaveAdjusted = false
+  if (previousFrequency !== null && Number.isFinite(previousFrequency) && previousFrequency > 0) {
+    const lower = sampleRate / refinedLag(difference, best)
+    const upper = lower * 2
+    if (upper <= 2500 && Math.abs(1200 * Math.log2(upper / previousFrequency)) <= 100) {
+      const halfLag = refinedLag(difference, best) / 2
+      const radius = Math.max(2, Math.ceil(halfLag * .025))
+      let candidate = Math.max(minLag + 1, Math.floor(halfLag) - radius)
+      const end = Math.min(best - 1, Math.ceil(halfLag) + radius)
+      for (let lag = candidate + 1; lag <= end; lag++) if (normalized[lag] < normalized[candidate]) candidate = lag
+      if (candidate <= end && normalized[candidate] < .20) {
+        const upperFrequency = sampleRate / refinedLag(difference, candidate)
+        const upperAmplitude = spectralAmplitude(samples, sampleRate, upperFrequency)
+        const oddAmplitude = Math.max(...[1, 3, 5].filter(h=>h*upperFrequency/2<sampleRate/2).map(h => spectralAmplitude(samples, sampleRate, h * upperFrequency / 2)))
+        // Weak odd components can be produced by noisy register transitions.
+        // A substantial lower component must still register as a real drop.
+        if (upperAmplitude > .01 && oddAmplitude < .28 * upperAmplitude) { best = candidate; octaveAdjusted = true }
+      }
+    }
+  }
   const frequency = sampleRate / refinedLag(difference, best)
   if (frequency < 80 || frequency > 2500 || !Number.isFinite(frequency)) return null
-  return { frequency, confidence: 1 - normalized[best] }
+  return { frequency, confidence: 1 - normalized[best], ...(octaveAdjusted?{octaveAdjusted:true}:{}) }
+}
+
+/** Maintain a recent stable register without delaying the returned frame.
+ * Short breath gaps retain context, but silence is always reported as silence.
+ * A clear new pitch is returned immediately; its register becomes context after
+ * 120 ms of consistent evidence. Context expires after 1.5 s without a note. */
+export function createPitchTracker(){
+  let anchor:number|null=null,pending:number|null=null,pendingSince=0,lastVoiced=-Infinity,lastAt=-Infinity
+  const near=(a:number,b:number)=>Math.abs(1200*Math.log2(a/b))<=100
+  function reset(){anchor=null;pending=null;pendingSince=0;lastVoiced=-Infinity;lastAt=-Infinity}
+  function sample(samples:Float32Array|null,rate:number,atSeconds:number):PitchEstimate|null{
+    if(atSeconds<lastAt||atSeconds-lastVoiced>1.5)reset()
+    lastAt=atSeconds
+    const estimate=samples?detectPitch(samples,rate,anchor):null
+    if(!estimate){pending=null;return null}
+    lastVoiced=atSeconds
+    const f=estimate.frequency
+    if(anchor===null||near(f,anchor)){anchor=f;pending=null}
+    else{
+      if(pending===null||!near(f,pending)){pending=f;pendingSince=atSeconds}
+      else if(atSeconds-pendingSince>=.12){anchor=f;pending=null}
+    }
+    return estimate
+  }
+  return {sample,reset}
 }
 
 /** Compare against the selected equal-tempered Sa, including octave and shared swara names. */
