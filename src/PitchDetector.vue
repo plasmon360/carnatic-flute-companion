@@ -4,6 +4,7 @@ import { describePitch } from './pitchDetector'
 import { useSiteMicrophone } from './useMicrophonePitch'
 import { hindustaniSwaras } from './instrument'
 import { noteAt } from './swaras'
+import LivePitchGraph from './LivePitchGraph.vue'
 
 const props = defineProps<{ tonic: number; octave: number; bansuri?:boolean }>()
 const { state, frequency, message, diagnostics } = useSiteMicrophone(true)
@@ -30,6 +31,7 @@ async function copyDiagnostics() {
       </div>
       <span class="mic-status">{{ state === 'listening' ? 'Microphone on' : state === 'requesting' ? 'Connecting…' : 'Microphone off' }}</span>
     </div>
+    <LivePitchGraph :tonic="tonic" :octave="octave" :bansuri="bansuri" />
     <div class="tuner-display">
       <div class="pitch-reading">
         <span class="reading-label">Detected note</span>
