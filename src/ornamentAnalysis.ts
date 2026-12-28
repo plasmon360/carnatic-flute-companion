@@ -1,20 +1,22 @@
 import {createPitchTracker} from './pitchDetector.ts'
 export type OrnamentKind='meend'|'andolan'|'gamak'
-export type OrnamentSpec={kind:OrnamentKind;fromLabel:string;toLabel:string;fromHz:number;toHz:number;bpm:number;cycles:number;oscPerBeat:number}
-export type OrnamentFrame={at:number;frequency:number|null;db:number}
-export type OrnamentTrace={t:number;cents:number|null;db:number}
-export type OrnamentRep={index:number;coverage:number;startError:number|null;endError:number|null;direction:number|null;glideSeconds:number|null;overshoot:number|null;slopeVariation:number|null;rate:number|null;excursion:number|null;periodVariation:number|null;levelVariation:number|null;modulationPeak:number|null;spectrum:{hz:number;power:number}[];trace:OrnamentTrace[]}
+export type OrnamentSpec={kind:OrnamentKind;fromLabel:string;toLabel:string;fromHz:number;toHz:number;bpm:number;cycles:number;oscPerBeat:number;glideBeats?:number;glideMs?:number}
+export type OrnamentFrame={at:number;frequency:number|null;db:number;hnr?:number|null}
+export type OrnamentTrace={t:number;cents:number|null;db:number;hnr?:number|null}
+export type OrnamentRep={index:number;coverage:number;startError:number|null;endError:number|null;direction:number|null;glideSeconds:number|null;overshoot:number|null;slopeVariation:number|null;glideVelocity?:number|null;glideAcceleration?:number|null;curveResidual?:number|null;glideCoverage?:number|null;glideLevelVariation?:number|null;harmonicClarity?:number|null;rate:number|null;excursion:number|null;periodVariation:number|null;levelVariation:number|null;modulationPeak:number|null;spectrum:{hz:number;power:number}[];trace:OrnamentTrace[]}
 export type OrnamentResult={spec:OrnamentSpec;reps:OrnamentRep[];complete:boolean}
 export const beatSeconds=(s:OrnamentSpec)=>60/s.bpm
 export const spanCents=(s:OrnamentSpec)=>1200*Math.log2(s.toHz/s.fromHz)
 export const endCents=(s:OrnamentSpec)=>s.kind==='meend'?spanCents(s):0
 export const ornamentDuration=(s:OrnamentSpec)=>16*s.cycles*beatSeconds(s)
+/** Missing duration means a legacy two-beat guide, preserving saved sessions. */
+export const glideDuration=(s:OrnamentSpec)=>s.kind==='meend'?Math.min(2*beatSeconds(s),Math.max(.05,typeof s.glideMs==='number'&&Number.isFinite(s.glideMs)?s.glideMs/1000:(s.glideBeats??2)*beatSeconds(s))):2*beatSeconds(s)
 export function ornamentTarget(s:OrnamentSpec,t:number):number|null{
   const beat=t/beatSeconds(s)
   if(beat<0||beat>=4)return null
   if(beat<1)return 0
   if(beat>=3)return endCents(s)
-  const p=(beat-1)/2
+  const p=Math.min(1,(t-beatSeconds(s))/glideDuration(s))
   return s.kind==='meend'?spanCents(s)*p:spanCents(s)*(.5-.5*Math.cos(2*Math.PI*(beat-1)*s.oscPerBeat))
 }
 const mean=(x:number[])=>x.length?x.reduce((a,b)=>a+b,0)/x.length:null
@@ -56,30 +58,62 @@ export function analyzeOrnament(spec:OrnamentSpec,frames:readonly OrnamentFrame[
   for(let i=0;i<spec.cycles*2;i++){
     const start=offset+i*8*b
     if(start+4*b>recordingDuration+.025)break
-    const trace=smoothTrace(frames.filter(f=>f.at>=start&&f.at<start+4*b).map(f=>({t:f.at-start,cents:f.frequency!==null?1200*Math.log2(f.frequency/spec.fromHz):null,db:f.db})))
+    const trace=smoothTrace(frames.filter(f=>f.at>=start&&f.at<start+4*b).map(f=>({t:f.at-start,cents:f.frequency!==null?1200*Math.log2(f.frequency/spec.fromHz):null,db:f.db,hnr:f.hnr})))
     const voiced=trace.filter(p=>p.cents!==null)
     const coverage=Math.round(100*voiced.length/Math.max(1,trace.length))
     const endpoint=(a:number,z:number,target:number)=>{const part=trace.filter(p=>p.t>=a&&p.t<z),values=part.flatMap(p=>p.cents===null?[]:[Math.abs(p.cents-target)]);return part.length&&values.length/part.length>=.5?round(median(values)):null}
     const motion=trace.filter(p=>p.t>=b&&p.t<3*b)
     const movement=motion.filter(p=>p.cents!==null)
     const enough=motion.length>0&&movement.length/motion.length>=.7
+    let glideVelocity:number|null=null,glideAcceleration:number|null=null,curveResidual:number|null=null,glideCoverage:number|null=null,glideLevelVariation:number|null=null,harmonicClarity:number|null=null
     let direction:number|null=null,glideSeconds:number|null=null,overshoot:number|null=null,slopeVariation:number|null=null,rate:number|null=null,excursion:number|null=null,periodVariation:number|null=null,modulationPeak:number|null=null,spectrum:{hz:number;power:number}[]=[]
     if(enough&&spec.kind==='meend'){
-      let forward=0,back=0;const slopes:number[]=[]
-      // 50 ms differences reduce frame-to-frame jitter without erasing the glide.
-      for(let j=5;j<motion.length;j+=5){
-        const a=motion[j-5],c=motion[j];if(a.cents===null||c.cents===null||c.t-a.t>.08||motion.slice(j-5,j+1).some(p=>p.cents===null))continue
-        const d=(c.cents-a.cents)*sign;if(Math.abs(d)<2)continue
-        if(d>0)forward+=d;else back-=d
-        slopes.push(d/(c.t-a.t))
+      // Search the whole sounding phrase for the actual transition, not just
+      // the target time. Require connected samples for a valid crossing.
+      const search=trace.filter(p=>p.t>=.2*b&&p.t<3.8*b)
+      const crossing=(level:number,after:number)=>{
+        for(let j=1;j<search.length;j++){
+          const a=search[j-1],c=search[j]
+          if(a.cents===null||c.cents===null||c.t-a.t>.035||c.t<after)continue
+          const v=a.cents*sign,w=c.cents*sign
+          if(v<level&&w>=level)return a.t+(c.t-a.t)*(level-v)/(w-v)
+        }
+        return null
       }
-      direction=forward+back>=extent*.2?round(100*forward/(forward+back)):null
-      slopeVariation=round(sd(slopes))
-      // Detect 10% and 90% crossing only if motion reaches both regions.
-      const first=movement.find(p=>p.cents!*sign>=extent*.1)
-      const last=first&&movement.find(p=>p.t>first.t&&p.cents!*sign>=extent*.9)
-      glideSeconds=first&&last&&movement[0].cents!*sign<extent*.2?round(last.t-first.t,2):null
-      overshoot=round(Math.max(0,...movement.map(p=>p.cents!*sign-extent),...movement.map(p=>-p.cents!*sign)))
+      const first=crossing(extent*.1,-Infinity),last=first===null?null:crossing(extent*.9,first)
+      if(first!==null&&last!==null&&last>first){
+        const part=search.filter(p=>p.t>=first&&p.t<=last),valid=part.filter(p=>p.cents!==null)
+        glideCoverage=part.length?round(100*valid.length/part.length):null
+        const uninterrupted=part.length>=2&&valid.length===part.length&&part.every((p,j)=>!j||p.t-part[j-1].t<=.035)
+        glideLevelVariation=round(sd(part.map(p=>p.db)))
+        harmonicClarity=round(median(valid.flatMap(p=>p.hnr==null?[]:[p.hnr])))
+        if(uninterrupted){
+          glideSeconds=round(last-first,3)
+          glideVelocity=round(extent*.8/(last-first))
+          // Differences entirely within the detected glide, not stationary holds.
+          let forward=0,back=0;const slopes:number[]=[],accels:number[]=[]
+          for(let j=1;j<valid.length;j++){
+            const a=valid[j-1],c=valid[j],d=(c.cents!-a.cents!)*sign
+            if(d>0)forward+=d;else back-=d
+            slopes.push(d/(c.t-a.t))
+          }
+          direction=forward+back>0?round(100*forward/(forward+back)):null
+          slopeVariation=slopes.length>=3?round(sd(slopes)):null
+          for(let j=1;j<slopes.length;j++)accels.push(Math.abs(slopes[j]-slopes[j-1])/(valid[j+1].t-valid[j-1].t)*2)
+          glideAcceleration=accels.length>=3?round(median(accels)):null
+          // Least-squares quadratic with fixed 10% and 90% endpoints.
+          // Allows natural curvature without treating it as an error.
+          if(valid.length>=5){
+            const points=valid.map(p=>{const u=(p.t-first)/(last-first);return {basis:u*(1-u),res:p.cents!*sign-extent*(.1+.8*u)}})
+            const denom=points.reduce((sum,p)=>sum+p.basis*p.basis,0)
+            const k=denom?points.reduce((sum,p)=>sum+p.basis*p.res,0)/denom:0
+            curveResidual=round(Math.sqrt(points.reduce((sum,p)=>sum+(p.res-k*p.basis)**2,0)/points.length))
+          }
+        }
+      }
+      // Overshoot includes the intended motion and settling, excluding isolated octave artifacts.
+      const plausible=search.filter(p=>p.cents!==null&&p.cents*sign>=-extent-100&&p.cents*sign<=2*extent+100)
+      overshoot=plausible.length?round(Math.max(0,...plausible.map(p=>p.cents!*sign-extent),...plausible.map(p=>-p.cents!*sign))):null
     }else if(enough){
       const values=movement.map(p=>p.cents!*sign),lo=quantile(values,.05),hi=quantile(values,.95)
       excursion=lo!==null&&hi!==null?round(hi-lo):null
@@ -103,7 +137,7 @@ export function analyzeOrnament(spec:OrnamentSpec,frames:readonly OrnamentFrame[
       spectrum=modulationSpectrum(motion)
       if(spectrum.length&&excursion!==null&&excursion>=extent*.25){const peak=spectrum.reduce((a,c)=>a.power>=c.power?a:c);modulationPeak=peak.hz}
     }
-    reps.push({index:i+1,coverage,startError:endpoint(.2*b,.9*b,0),endError:endpoint(3.1*b,3.8*b,endCents(spec)),direction,glideSeconds,overshoot,slopeVariation,rate,excursion,periodVariation,levelVariation:round(sd(voiced.map(p=>p.db))),modulationPeak,spectrum,trace:trace.filter((_,k)=>k%2===0)})
+    reps.push({index:i+1,coverage,startError:endpoint(.2*b,.9*b,0),endError:endpoint(3.1*b,3.8*b,endCents(spec)),direction,glideSeconds,overshoot,slopeVariation,glideVelocity,glideAcceleration,curveResidual,glideCoverage,glideLevelVariation,harmonicClarity,rate,excursion,periodVariation,levelVariation:round(sd(voiced.map(p=>p.db))),modulationPeak,spectrum,trace:trace.filter((_,k)=>k%2===0)})
   }
   return {spec,reps,complete:reps.length===spec.cycles*2}
 }
@@ -112,18 +146,31 @@ export function ornamentSummary(result:OrnamentResult){
   const endpoint=reps.flatMap(r=>[r.startError,r.endError].filter((v):v is number=>v!==null))
   return {coverage:round(mean(reps.map(r=>r.coverage))),endpointError:round(mean(endpoint)),direction:round(mean(reps.flatMap(r=>r.direction===null?[]:[r.direction]))),rate:round(mean(reps.flatMap(r=>r.rate===null?[]:[r.rate])),2),excursion:round(mean(reps.flatMap(r=>r.excursion===null?[]:[r.excursion])))}
 }
-export async function ornamentFrames(blob:Blob,onProgress?:(p:number)=>void){
+export async function ornamentFrames(blob:Blob,onProgress?:(p:number)=>void,kind?:OrnamentKind){
   const ctx=new AudioContext()
   try{
     const audio=await ctx.decodeAudioData(await blob.arrayBuffer())
     const factor=Math.max(1,Math.round(audio.sampleRate/12000)),rate=audio.sampleRate/factor,source=audio.getChannelData(0),mono=new Float32Array(Math.floor(source.length/factor))
     for(let i=0;i<mono.length;i++){let sum=0;for(let j=0;j<factor;j++)sum+=source[i*factor+j];mono[i]=sum/factor}
-    const size=Math.round(rate*.060),half=Math.floor(size/2),hop=Math.max(1,Math.round(rate*.01)),frames:OrnamentFrame[]=[],tracker=createPitchTracker()
+    const size=Math.round(rate*(kind==='meend'?.040:.060)),half=Math.floor(size/2),hop=Math.max(1,Math.round(rate*.01)),frames:OrnamentFrame[]=[],tracker=createPitchTracker()
     for(let i=half;i+size-half<=mono.length;i+=hop){
       const window=mono.subarray(i-half,i-half+size);let sum=0;for(const v of window)sum+=v*v
       const db=10*Math.log10(Math.max(1e-12,sum/window.length))
       const p=tracker.sample(db>-65?window:null,rate,i/rate)
-      frames.push({at:i/rate,frequency:p?.frequency??null,db})
+      // Periodic-to-aperiodic power estimate from lagged normalized autocorrelation.
+      let hnr:number|null=null
+      if(p&&kind==='meend'){
+        const lag=rate/p.frequency,integer=Math.floor(lag),fraction=lag-integer
+        let xy=0,xx=0,yy=0,mean=0
+        for(const v of window)mean+=v/window.length
+        for(let j=0;j+integer+1<window.length;j++){
+          const x=window[j]-mean,y=window[j+integer]*(1-fraction)+window[j+integer+1]*fraction-mean
+          xy+=x*y;xx+=x*x;yy+=y*y
+        }
+        const correlation=xy/Math.sqrt(xx*yy)
+        if(Number.isFinite(correlation)&&correlation>0){const r=Math.min(.9999,correlation);hnr=10*Math.log10(r/(1-r))}
+      }
+      frames.push({at:i/rate,frequency:p?.frequency??null,db,hnr})
       if(frames.length%100===0){onProgress?.(i/mono.length);await new Promise<void>(resolve=>setTimeout(resolve,0))}
     }
     onProgress?.(1);return {frames,duration:audio.duration}
