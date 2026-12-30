@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import ToneButton from './ToneButton.vue'
+import ToneOptimization from './ToneOptimization.vue'
 import LongNoteSessionHistory from './LongNoteSessionHistory.vue'
 import { evaluateHold } from './longNoteScore'
 import { recordSessionAudio, saveSession, type PracticeSession } from './longNoteSessions'
@@ -12,6 +13,7 @@ import { LongNoteSeries, type HoldPhase, type HoldAttempt } from './longNoteRepe
 
 const props = defineProps<{ scale: FluteScale; bansuri?: boolean }>()
 const emit = defineEmits<{ start: [] }>()
+const practiceView=ref<'steadiness'|'tone'>('steadiness'),toneActive=ref(false)
 const offset = ref(0)
 const goal = ref(5)
 const repetitions = ref(5)
@@ -167,7 +169,10 @@ const status=computed(()=>{
 </script>
 
 <template>
-  <section class="long-note" aria-label="Long note steadiness practice">
+  <div class="long-note-views">
+    <div class="view-tabs" aria-label="Long-note practice mode"><button type="button" :class="{selected:practiceView==='steadiness'}" :aria-pressed="practiceView==='steadiness'" :disabled="toneActive" @click="practiceView='steadiness'">Note steadiness</button><button type="button" :class="{selected:practiceView==='tone'}" :aria-pressed="practiceView==='tone'" :disabled="live||saving" @click="practiceView='tone'">Tone &amp; Breath Optimization</button></div>
+    <ToneOptimization v-if="practiceView==='tone'" :scale="scale" :bansuri="bansuri" @start="emit('start')" @active="toneActive=$event"/>
+    <section v-else class="long-note" aria-label="Long note steadiness practice">
     <div class="long-toolbar">
       <label>Target note <select v-model.number="offset" :disabled="live"><option v-for="note in choices" :key="note.offset" :value="note.offset">{{ note.label }} · {{ note.name }}</option></select></label>
       <label>Hold duration <select v-model.number="goal" :disabled="live"><option v-for="duration in [5,6,8,10,15,20,30,45,60]" :key="duration" :value="duration">{{ duration }} seconds</option></select></label>
@@ -237,9 +242,11 @@ const status=computed(()=>{
     <LongNoteSessionHistory :revision="revision" :live="live||saving" />
     <p class="long-hint">Use headphones for the tanpura, keep the microphone position fixed, and stop when you need a breath. Session measurements and optional audio are saved in this browser when you end or complete a session. Audio includes breathing breaks.</p>
   </section>
+  </div>
 </template>
 
 <style scoped>
+.long-note-views{display:grid;gap:12px;min-width:0}.view-tabs{display:flex;gap:6px;flex-wrap:wrap}.view-tabs button{padding:9px 13px;border:1px solid var(--line);background:white;border-radius:7px;color:#345751;font:inherit;font-size:14px}.view-tabs button.selected{background:var(--teal);color:white;border-color:var(--teal)}.view-tabs button:disabled{opacity:.55}
 .long-note{border:1px solid var(--line);border-radius:12px;padding:20px;background:white;display:grid;gap:18px;min-width:0}
 .long-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:12px 16px}
 .long-toolbar label{display:grid;gap:6px;font-size:13px;color:var(--muted);font-weight:600}
