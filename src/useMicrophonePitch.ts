@@ -1,7 +1,8 @@
 import { computed, inject, onUnmounted, ref, shallowRef, watch, type InjectionKey } from 'vue'
+import { estimateToneHnr } from './toneAnalysis.ts'
 import { createPitchTracker } from './pitchDetector.ts'
 
-export type MicrophoneFrame = { frequency: number | null; timestamp: number; levelDbfs: number }
+export type MicrophoneFrame = { frequency: number | null; timestamp: number; levelDbfs: number; hnr?:number|null; clipped?:boolean }
 // App owns the single stream and analysis loop for the entire site.
 export function createMicrophonePitch(onStart: () => void) {
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
@@ -11,6 +12,8 @@ export function createMicrophonePitch(onStart: () => void) {
   const stream = shallowRef<MediaStream | undefined>(undefined)
   const frame = shallowRef<MicrophoneFrame | null>(null)
   let diagnosticsUsers = 0
+  let toneUsers = 0
+  function requestToneAnalysis(){toneUsers++;return ()=>{toneUsers=Math.max(0,toneUsers-1)}}
   function requestDiagnostics() {
     diagnosticsUsers++
     return () => { diagnosticsUsers = Math.max(0, diagnosticsUsers - 1) }
@@ -85,15 +88,15 @@ export function createMicrophonePitch(onStart: () => void) {
         const estimate = tracker.sample(samples, localContext.sampleRate, performance.now()/1000)
         // RMS level of the same microphone frame, excluding DC offset.
         let mean = 0
-        let power = 0
-        for (const value of samples) { mean += value; power += value * value }
+        let power = 0, peak=0
+        for (const value of samples) { mean += value; power += value * value; peak=Math.max(peak,Math.abs(value)) }
         mean /= samples.length
         const rms = Math.sqrt(Math.max(0, power / samples.length - mean * mean))
         const levelDbfs = Math.max(-90, 20 * Math.log10(Math.max(rms, 1e-9)))
         if (!estimate) {
           recent = []
           frequency.value = null
-          frame.value = { frequency: null, timestamp: performance.now(), levelDbfs }
+          frame.value = { frequency: null, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:null,clipped:peak>=.99}:{}) }
           return
         }
         const last = recent.at(-1)
@@ -102,7 +105,7 @@ export function createMicrophonePitch(onStart: () => void) {
         if (recent.length > 3) recent.shift()
         const sorted = [...recent].sort((a, b) => a - b)
         frequency.value = sorted[Math.floor(sorted.length / 2)]
-        frame.value = { frequency: estimate.frequency, timestamp: performance.now(), levelDbfs }
+        frame.value = { frequency: estimate.frequency, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:estimateToneHnr(samples,localContext.sampleRate,estimate.frequency),clipped:peak>=.99}:{}) }
         if (id !== session) return
         // Keep the last stable reading available after the note ends.
         if (diagnosticsUsers === 0 || recent.length < 3) return
@@ -146,7 +149,7 @@ export function createMicrophonePitch(onStart: () => void) {
           : 'Could not start the microphone. Check its availability and try again.')
     }
   }
-  return { state, frequency, message, diagnostics, start, stop, frame, stream, requestDiagnostics }
+  return { state, frequency, message, diagnostics, start, stop, frame, stream, requestDiagnostics,requestToneAnalysis }
 }
 
 export const microphoneKey: InjectionKey<ReturnType<typeof createMicrophonePitch>> = Symbol('site-microphone')
@@ -161,7 +164,7 @@ export function useSiteMicrophone(includeDiagnostics = false) {
 
 /** An exercise explicitly subscribes to measurements; ending it only detaches
  * the exercise. The header is the only control that stops the shared input. */
-export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number, levelDbfs: number) => void, onListening?: (stream: MediaStream) => void) {
+export function useMicrophonePitch(onStart: () => void, includeDiagnostics = false, onSample?: (frequency: number | null, timestamp: number, levelDbfs: number, frame?:MicrophoneFrame) => void, onListening?: (stream: MediaStream) => void) {
   const mic = useSiteMicrophone(includeDiagnostics)
   const state = ref<'idle' | 'requesting' | 'listening' | 'error'>('idle')
   const active = ref(false)
@@ -179,7 +182,7 @@ export function useMicrophonePitch(onStart: () => void, includeDiagnostics = fal
   watch(mic.state, sync, { flush: 'sync' })
   watch(mic.frame, value => {
     if (value && active.value && state.value === 'listening') {
-      onSample?.(value.frequency, value.timestamp, value.levelDbfs)
+      onSample?.(value.frequency, value.timestamp, value.levelDbfs,value)
     }
   }, { flush: 'sync' })
   async function start() {
