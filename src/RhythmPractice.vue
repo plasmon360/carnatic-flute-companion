@@ -22,7 +22,24 @@ const count=computed(()=>countInAt.value===null||now.value<countInAt.value?count
 const activeBeat=computed(()=>startAt.value===null||elapsed.value<0||elapsed.value>=duration.value?-1:Math.floor(elapsed.value*bpm.value/60)%(cycle.value==='teentaal'?16:4))
 const currentCycle=computed(()=>Math.min(cycles.value,Math.floor(Math.max(0,elapsed.value)*bpm.value/60/16)+1))
 const progress=computed(()=>Math.min(1,Math.max(0,elapsed.value/Math.max(.01,duration.value))))
-const shownNotes=computed(()=>{const size=props.notes.length,from=Math.floor(currentIndex.value/Math.max(1,size))*size;return plan.value.slice(from,from+size).map((slot,i)=>({slot,index:from+i}))})
+// Keep the entire scheduled plan in place: no replacing the row on each repetition.
+const noteGroups=computed(()=>{
+  const groups:{id:number;label:string;items:{slot:RhythmSlot;index:number;beat:string;hold:string}[]}[]=[]
+  for(const [index,slot] of plan.value.entries()){
+    const id=Math.floor((slot.beat-1+1e-8)/4),first=id*4+1
+    let group=groups.at(-1)
+    if(!group||group.id!==id){
+      const local=cycle.value==='teentaal'?id%4*4+1:first
+      group={id,label:(cycle.value==='teentaal'?'Cycle '+(Math.floor(id/4)+1)+' · ':'')+'Beats '+local+'–'+Math.min(local+3,cycle.value==='teentaal'?16:Math.ceil(duration.value*bpm.value/60)),items:[]}
+      groups.push(group)
+    }
+    const beat=cycle.value==='teentaal'?(slot.beat-1)%16+1:slot.beat
+    const hold=Number((slot.duration*bpm.value/60).toFixed(2))
+    group.items.push({slot,index,beat:Number(beat.toFixed(2)).toString(),hold:hold>1?'Hold '+hold+' beats':''})
+  }
+  return groups
+})
+const notesViewport=ref<HTMLElement|null>(null)
 const status=computed(()=>state.value==='error'?message.value:state.value==='requesting'?'Waiting for microphone…':saving.value?'Analyzing recorded note attacks… '+Math.round(analyzeProgress.value*100)+'%':active.value&&startAt.value!==null?(elapsed.value<0?'Count in · '+count.value:'Play '+current.value?.label+' on the beat'):notice.value||'Ready for the count-in.')
 let context:AudioContext|null=null,clock:RhythmClock|null=null,timer:ReturnType<typeof setInterval>|null=null
 let recorder:ReturnType<typeof recordSessionAudio>|null=null,draft:Omit<AudioSession,'audio'|'duration'>|null=null,slots:RhythmSlot[]=[],recordAt=0
@@ -69,6 +86,17 @@ function listen(stream:MediaStream){
 }
 const {state,message,start,stop}=useMicrophonePitch(()=>emit('start'),false,(f)=>{latest.value=f},listen)
 const active=computed(()=>state.value==='listening'||state.value==='requesting')
+const playing=computed(()=>active.value&&startAt.value!==null&&elapsed.value>=0&&elapsed.value<duration.value)
+watch([currentIndex,playing],([index,isPlaying])=>{
+  if(!isPlaying)return
+  const viewport=notesViewport.value,card=viewport?.querySelector<HTMLElement>('[data-note-index="'+index+'"]')
+  if(!viewport||!card)return
+  // Follow the active card within the note sheet only; do not move the page.
+  const outer=viewport.getBoundingClientRect(),inner=card.getBoundingClientRect()
+  if(inner.bottom>outer.bottom)viewport.scrollTop+=inner.bottom-outer.bottom+12
+  else if(inner.top<outer.top)viewport.scrollTop-=outer.top-inner.top+12
+},{flush:'post'})
+watch([plan,startAt],()=>{if(startAt.value===null||elapsed.value<0){if(notesViewport.value)notesViewport.value.scrollTop=0}},{flush:'post'})
 watch([active,saving,videoSaving,preparing],()=>emit('active',active.value||saving.value||videoSaving.value||preparing.value),{immediate:true})
 watch(state,s=>{if(s==='error'||s==='idle')void finish()},{flush:'sync'})
 async function begin(){
@@ -97,7 +125,19 @@ const pitchError=computed(()=>current.value&&latest.value!==null?1200*Math.log2(
     <div class="cycle"><div class="head"><h3>{{ cycle==='teentaal'?'Teentaal':'Metronome' }}</h3><span>{{ cycle==='teentaal'?(active?'Cycle '+currentCycle+' of '+cycles+' · ':cycles*16+' beats · '):'' }}{{ duration.toFixed(1) }} s playing · {{ countInBeats }}-beat count-in</span></div>
       <div class="rhythm-beats" :class="{four:cycle==='metronome'}"><div v-for="(bol,i) in cycle==='teentaal'?teenTaalBols:['Beat','Beat','Beat','Beat']" :key="i" :class="{lit:active&&activeBeat===i,accent:i%4===0,khali:cycle==='teentaal'&&i===8}"><small>{{ i+1 }}{{ cycle==='teentaal'&&i===0?' · Sam':cycle==='teentaal'&&i===8?' · Khali':'' }}</small><strong>{{ bol }}</strong></div></div>
       <div class="count" :class="{playing:active&&elapsed>=0}"><span v-if="active&&startAt!==null&&elapsed<0">Get ready · position your fingers</span><strong>{{ active&&startAt!==null&&elapsed<0?count:current?.label??'—' }}</strong><small v-if="active&&elapsed>=0">{{ pitchError===null?'Waiting for flute':(pitchError>0?'+':'')+pitchError.toFixed(0)+'¢' }}</small></div>
-      <div class="notes"><span v-for="item in shownNotes" :key="item.index" :class="{selected:active&&elapsed>=0&&item.index===currentIndex,passed:active&&item.index<currentIndex}">{{ item.slot.label }}</span></div>
+      <div class="sequence-head"><h4>Full note sequence</h4><span>{{ playing?'Note '+(currentIndex+1)+' of '+plan.length:plan.length+' notes' }}</span></div>
+      <div ref="notesViewport" class="note-sheet" tabindex="0" aria-label="Full scheduled note sequence, in playing order">
+        <section v-for="group in noteGroups" :key="group.id" class="note-group">
+          <h5>{{ group.label }}</h5>
+          <div class="notes">
+            <div v-for="item in group.items" :key="item.index" :data-note-index="item.index" class="note-card"
+              :class="{selected:playing&&item.index===currentIndex,passed:playing&&item.index<currentIndex,first:active&&startAt!==null&&elapsed<0&&item.index===0}"
+              :aria-current="playing&&item.index===currentIndex?'step':undefined">
+              <small>Beat {{ item.beat }}</small><strong>{{ item.slot.label.split(' · ')[0] }}</strong><span>{{ item.slot.label.split(' · ').slice(1).join(' · ') }}</span><small v-if="item.hold">{{ item.hold }}</small>
+            </div>
+          </div>
+        </section>
+      </div>
       <progress :value="progress" max="1"></progress>
       <div class="head"><span role="status">{{ status }}</span><button v-if="active" type="button" @click="end">Stop &amp; save</button><button v-else type="button" :disabled="saving||preparing||videoSaving||!notes.length" @click="begin">Start rhythm practice</button></div>
     </div>
@@ -109,5 +149,5 @@ const pitchError=computed(()=>current.value&&latest.value!==null?1200*Math.log2(
   </section>
 </template>
 <style scoped>
-.rhythm-panel{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:10px;background:white;min-width:0}.rhythm-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.rhythm-settings label,.rhythm-panel details label{display:grid;gap:6px;color:var(--muted);font-size:12px}.rhythm-settings select,.rhythm-panel input[type=number]{padding:8px;background:white;border:1px solid var(--line);border-radius:6px;color:#243c38;font:inherit}.rhythm-panel input[type=range],.rhythm-panel progress{width:100%;accent-color:var(--teal)}.cycle{border:1px solid var(--line);background:#f8faf9;border-radius:9px;padding:13px;display:grid;gap:12px}.head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.head h3{font-size:16px;margin:0;color:#243c38}.head span,.hint,.rhythm-panel details{font-size:13px;color:var(--muted);margin:0}.rhythm-beats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}.rhythm-beats.four{grid-template-columns:repeat(4,minmax(0,1fr))}.rhythm-beats>div{display:grid;gap:5px;text-align:center;border:1px solid var(--line);background:white;border-radius:5px;padding:7px 2px}.rhythm-beats small{font-size:10px;color:var(--muted)}.rhythm-beats strong{font-size:14px;color:#405a56}.rhythm-beats .accent{border-left:3px solid #80b0a2}.rhythm-beats .khali{border-left-color:#bd9b66}.rhythm-beats .lit{background:var(--teal);border-color:var(--teal)}.rhythm-beats .lit strong,.rhythm-beats .lit small{color:white}.count{display:grid;justify-items:center;gap:4px;min-height:88px;background:white;border:1px solid var(--line);border-radius:8px;padding:10px}.count strong{font-size:36px;color:var(--teal)}.count span,.count small{font-size:12px;color:var(--muted)}.notes{display:flex;gap:6px;flex-wrap:wrap}.notes span{font-size:13px;padding:8px;background:white;border:1px solid var(--line);border-radius:5px;color:#45615b}.notes .selected{background:var(--teal);color:white;border-color:var(--teal)}.notes .passed{background:#e5eee9}.rhythm-panel button{border:1px solid var(--teal);background:var(--teal);color:white;border-radius:6px;padding:9px 14px;font:inherit;font-size:13px}.rhythm-panel button:disabled{opacity:.5}.rhythm-panel details summary{cursor:pointer;color:var(--teal)}@media(max-width:650px){.rhythm-settings{grid-template-columns:repeat(2,minmax(0,1fr))}.rhythm-beats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.rhythm-panel{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:10px;background:white;min-width:0}.rhythm-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.rhythm-settings label,.rhythm-panel details label{display:grid;gap:6px;color:var(--muted);font-size:12px}.rhythm-settings select,.rhythm-panel input[type=number]{padding:8px;background:white;border:1px solid var(--line);border-radius:6px;color:#243c38;font:inherit}.rhythm-panel input[type=range],.rhythm-panel progress{width:100%;accent-color:var(--teal)}.cycle{border:1px solid var(--line);background:#f8faf9;border-radius:9px;padding:13px;display:grid;gap:12px}.head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.head h3{font-size:16px;margin:0;color:#243c38}.head span,.hint,.rhythm-panel details{font-size:13px;color:var(--muted);margin:0}.rhythm-beats{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}.rhythm-beats.four{grid-template-columns:repeat(4,minmax(0,1fr))}.rhythm-beats>div{display:grid;gap:5px;text-align:center;border:1px solid var(--line);background:white;border-radius:5px;padding:7px 2px}.rhythm-beats small{font-size:10px;color:var(--muted)}.rhythm-beats strong{font-size:14px;color:#405a56}.rhythm-beats .accent{border-left:3px solid #80b0a2}.rhythm-beats .khali{border-left-color:#bd9b66}.rhythm-beats .lit{background:var(--teal);border-color:var(--teal)}.rhythm-beats .lit strong,.rhythm-beats .lit small{color:white}.count{display:grid;justify-items:center;gap:4px;min-height:88px;background:white;border:1px solid var(--line);border-radius:8px;padding:10px}.count strong{font-size:36px;color:var(--teal)}.count span,.count small{font-size:12px;color:var(--muted)}.sequence-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.sequence-head h4{font-size:15px;margin:0;color:#243c38}.sequence-head span{font-size:12px;color:var(--muted)}.note-sheet{display:grid;gap:10px;max-height:420px;overflow:auto;overscroll-behavior:contain;padding:4px 5px 8px 0}.note-group{display:grid;gap:5px}.note-group h5{margin:0;font-size:11px;color:var(--muted);font-weight:650}.notes{display:flex;gap:5px;flex-wrap:wrap}.note-card{min-width:68px;display:grid;justify-items:center;align-content:start;gap:3px;padding:6px 8px;background:white;border:1px solid var(--line);border-radius:6px;color:#45615b;box-sizing:border-box}.note-card strong{font-size:18px;line-height:1.2;color:#244b44}.note-card small,.note-card span{font-size:11px;color:var(--muted)}.note-card.selected{background:var(--teal);border-color:var(--teal);box-shadow:0 0 0 2px #a7d6c8}.note-card.selected strong,.note-card.selected small,.note-card.selected span{color:white}.note-card.passed{background:#e5eee9}.note-card.first{outline:2px solid var(--teal);outline-offset:-2px}.rhythm-panel button{border:1px solid var(--teal);background:var(--teal);color:white;border-radius:6px;padding:9px 14px;font:inherit;font-size:13px}.rhythm-panel button:disabled{opacity:.5}.rhythm-panel details summary{cursor:pointer;color:var(--teal)}@media(max-width:650px){.rhythm-settings{grid-template-columns:repeat(2,minmax(0,1fr))}.rhythm-beats{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
