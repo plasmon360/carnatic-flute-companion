@@ -1,6 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PracticeSession, targets, readHistory, historyKey } from '../src/guidedPractice.ts'
+import { PracticeSession, targets, readHistory, historyKey, alankarExercises, isAlankar } from '../src/guidedPractice.ts'
+test('alankar drills ascend and descend within one octave using the selected flute scale',()=>{
+  assert.equal(alankarExercises.length,7)
+  for(const exercise of alankarExercises){
+    assert.ok(isAlankar(exercise.id))
+    const notes=targets('bilawal',exercise.id,1,{tonic:3,octave:4})
+    assert.equal(notes.length,exercise.degrees.length)
+    assert.equal(notes[0].degree,0)
+    assert.ok(notes.every(n=>n.degree>=0&&n.degree<=7&&Number.isFinite(n.frequency)))
+    assert.ok(notes.some(n=>n.degree===7))
+    assert.equal(targets('bilawal',exercise.id,2,{tonic:3,octave:4}).length,notes.length*2)
+  }
+  assert.deepEqual(alankarExercises[2].degrees.slice(0,9),[0,1,2,1,2,3,2,3,4])
+  assert.deepEqual(alankarExercises[2].degrees.slice(-3),[2,1,0])
+  assert.equal(isAlankar('sa'),false)
+})
 const sa = 698.456
 const ri = sa * 2**(2/12)
 const at = (f: number, cents: number) => f * 2**(cents/1200)
