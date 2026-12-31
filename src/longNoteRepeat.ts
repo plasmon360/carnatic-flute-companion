@@ -34,7 +34,7 @@ export class LongNoteSeries {
     if (complete) this.completed++
     this.started = null
   }
-  sample(cents: number | null, now: number, dbfs: number) {
+  sample(cents: number | null, now: number, dbfs: number, hnr?: number | null) {
     if (this.phase === 'done' || (this.lastAt !== null && now <= this.lastAt)) return
     this.lastAt = now
     if (this.phase === 'release') {
@@ -55,7 +55,7 @@ export class LongNoteSeries {
     }
     if (this.started === null) return
     const at = Math.min(this.durationMs, now-this.started)
-    this.samples.push({at,cents,dbfs})
+    this.samples.push({at,cents,dbfs,...(hnr!==undefined?{hnr}:{})})
     this.elapsed = at
     if (at >= this.durationMs) {
       this.archive(true)
