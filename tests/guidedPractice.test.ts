@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PracticeSession, targets, readHistory, historyKey, alankarExercises, isAlankar } from '../src/guidedPractice.ts'
+import { PracticeSession, targets, readHistory, historyKey, alankarExercises, beginnerAlankarExercises, isAlankar, isBeginnerAlankar } from '../src/guidedPractice.ts'
 test('alankar drills ascend and descend within one octave using the selected flute scale',()=>{
   assert.equal(alankarExercises.length,7)
   for(const exercise of alankarExercises){
@@ -15,6 +15,25 @@ test('alankar drills ascend and descend within one octave using the selected flu
   assert.deepEqual(alankarExercises[2].degrees.slice(0,9),[0,1,2,1,2,3,2,3,4])
   assert.deepEqual(alankarExercises[2].degrees.slice(-3),[2,1,0])
   assert.equal(isAlankar('sa'),false)
+})
+test('all twenty numbered beginner drills have complete degree sequences and valid targets',()=>{
+  assert.equal(beginnerAlankarExercises.length,20)
+  const lengths=[16,32,36,40,24,28,42,128,48,40,48,48,28,40,40,60,64,60,20,42]
+  for(const [i,e] of beginnerAlankarExercises.entries()){
+    assert.equal(e.id,'beginner-alankar-'+(i+1))
+    assert.ok(isBeginnerAlankar(e.id)&&isAlankar(e.id))
+    assert.equal(e.degrees.length,lengths[i])
+    assert.ok(e.degrees.every(d=>d>=-3&&d<=7))
+    const notes=targets('bilawal',e.id,1,{tonic:3,octave:4})
+    assert.deepEqual(notes.map(n=>n.degree),e.degrees)
+    assert.ok(notes.every(n=>Number.isFinite(n.frequency)))
+  }
+  assert.deepEqual(beginnerAlankarExercises[8].degrees,beginnerAlankarExercises[10].degrees)
+  assert.deepEqual(beginnerAlankarExercises[1].degrees.slice(0,8),[0,0,1,1,2,2,3,3])
+  assert.deepEqual(beginnerAlankarExercises[5].degrees.slice(0,6),[1,0,2,1,3,2])
+  assert.deepEqual(beginnerAlankarExercises[19].degrees.slice(0,9),[0,-1,0,0,-2,0,0,-3,0])
+  assert.deepEqual(beginnerAlankarExercises[19].degrees.slice(-3),[7,0,7])
+  assert.equal(isBeginnerAlankar('alankar-1'),false)
 })
 const sa = 698.456
 const ri = sa * 2**(2/12)
