@@ -20,7 +20,48 @@ export const alankarExercises = [
   {id:'alankar-6',name:'Alankar 6 · Return (S R S | R G R)',degrees:alankarDegrees([0,1,0])},
   {id:'alankar-7',name:'Alankar 7 · Turn (S R G R | R G M G)',degrees:alankarDegrees([0,1,2,1])},
 ] as const
-export function isAlankar(id:string) { return alankarExercises.some(e=>e.id===id) }
+// Independent degree generators for elementary scale, interval, and repetition drills.
+// Keep the earlier exercise IDs and their exact sequences for saved practice results.
+const range=(n:number)=>Array.from({length:n},(_,i)=>i)
+const reflect=(up:readonly number[])=>[...up,...up.map(d=>7-d)]
+const pyramid=()=>reflect(range(8).flatMap(n=>[...range(n+1),...range(n).reverse()]))
+const anchored=()=>reflect(range(7).flatMap(i=>[0,i+1]))
+const intervalPairs=[[0,7],[0,4],[1,5],[2,6],[3,7]] as const
+const longJumps=()=>[
+  ...intervalPairs.flatMap(([a,b])=>[a,b,b,a]),
+  ...intervalPairs.flatMap(([a,b])=>[b,a,a,b]),
+]
+const lowerAnchor=()=>[
+  ...[-1,-2,-3,1,2,3,4].flatMap(d=>[0,d,0]),
+  ...range(7).map(i=>6-i).flatMap(d=>[7,d,7]),
+]
+const beginnerAlankar=(number:number,name:string,degrees:number[])=>({id:`beginner-alankar-${number}` as `beginner-alankar-${number}`,name:`${number}. ${name}`,degrees})
+// Numbering follows the referenced beginner practice list; the drills are
+// generated locally, without using its audio, illustrations, or lesson prose.
+export const beginnerAlankarExercises = [
+  beginnerAlankar(1,'Straight octave',alankarDegrees([0,1,2,3,4,5,6,7])),
+  beginnerAlankar(2,'Each swara twice',alankarDegrees([0,0])),
+  beginnerAlankar(3,'Sliding groups of three',alankarDegrees([0,1,2])),
+  beginnerAlankar(4,'Sliding groups of four',alankarDegrees([0,1,2,3])),
+  beginnerAlankar(5,'Skip one swara',alankarDegrees([0,2])),
+  beginnerAlankar(6,'Backward pairs',alankarDegrees([1,0])),
+  beginnerAlankar(7,'Three-note return',alankarDegrees([0,1,0])),
+  beginnerAlankar(8,'Growing octave pyramid',pyramid()),
+  beginnerAlankar(9,'Four-note turn',alankarDegrees([0,1,2,1])),
+  beginnerAlankar(10,'Fourth leap and fill',alankarDegrees([0,3,2,1])),
+  beginnerAlankar(11,'Four-note reverse step',alankarDegrees([0,1,2,1])),
+  beginnerAlankar(12,'Each swara three times',alankarDegrees([0,0,0])),
+  beginnerAlankar(13,'Tonic anchor intervals',anchored()),
+  beginnerAlankar(14,'Wide interval pairs',longJumps()),
+  beginnerAlankar(15,'Sliding groups of five',alankarDegrees([0,1,2,3,4])),
+  beginnerAlankar(16,'Five-note return',alankarDegrees([0,1,2,1,0])),
+  beginnerAlankar(17,'Each swara four times',alankarDegrees([0,0,0,0])),
+  beginnerAlankar(18,'Interlocking groups of three',alankarDegrees([0,1,2,1,2,3])),
+  beginnerAlankar(19,'Skip two swaras',alankarDegrees([0,3])),
+  beginnerAlankar(20,'Lower-register Sa anchor',lowerAnchor()),
+] as const
+export function isBeginnerAlankar(id:string) { return beginnerAlankarExercises.some(e=>e.id===id) }
+export function isAlankar(id:string) { return isBeginnerAlankar(id)||alankarExercises.some(e=>e.id===id) }
 export const basicExercises = [
   { id: 'lower-pa', name: 'Steady Lower Pa', degrees: [-3] },
   { id: 'lower-dha', name: 'Steady Lower Dha', degrees: [-2] },
@@ -50,6 +91,7 @@ export const basicExercises = [
   { id: 'upper', name: 'Pa to upper Sa', degrees: [4,5,6,7,6,5,4] },
   { id: 'scale', name: 'Full scale up and down', degrees: [0,1,2,3,4,5,6,7,6,5,4,3,2,1,0] },
   ...alankarExercises,
+  ...beginnerAlankarExercises,
 ] as const
 export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId | CustomExerciseId
 export const exercises = [...basicExercises, ...saraliExercises]
