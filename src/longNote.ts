@@ -1,4 +1,4 @@
-export type LongNoteSample = { at: number; cents: number | null; dbfs: number }
+export type LongNoteSample = { at: number; cents: number | null; dbfs: number; hnr?: number | null }
 const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length
 const sd = (values: readonly number[]) => {
   if (values.length < 2) return null
@@ -7,6 +7,24 @@ const sd = (values: readonly number[]) => {
 }
 export const inTuneCents = 25
 export const maxFrameGapMs = 250
+
+/** Median HNR on the interior of a hold; convert its periodic/noise ratio
+ * to an estimated aperiodic power fraction. Missing/old or clipped frames
+ * are not treated as clear tone. Require sufficient usable measurements. */
+export function summarizeBreathiness(samples: readonly LongNoteSample[], durationMs:number) {
+  const interior=samples.filter(s=>s.at>=500&&s.at<=durationMs-300)
+  const valid=interior.filter(s=>s.cents!==null&&Math.abs(s.cents)<=150&&typeof s.hnr==='number'&&Number.isFinite(s.hnr))
+  const required=Math.max(5,Math.ceil(Math.max(0,durationMs-800)/200),Math.ceil(interior.length/2))
+  if(valid.length<required) return {hnr:null,breathinessPercent:null}
+  const sorted=valid.map(s=>s.hnr!).sort((a,b)=>a-b)
+  const mid=Math.floor(sorted.length/2)
+  const hnr=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2
+  return {hnr,breathinessPercent:100/(1+10**(hnr/10))}
+}
+
+export function formatBreathiness(value:number|null) {
+  return value===null?'—':(value<1?value.toFixed(2):value.toFixed(1))+'%'
+}
 
 /** Time-weighted coverage uses at most 250 ms per microphone frame; an
  * interruption or delayed browser callback never counts as a continuous hold. */
@@ -34,6 +52,7 @@ export function summarizeLongNote(samples: readonly LongNoteSample[], durationMs
     if (span > maxFrameGapMs) {current = 0;voicedRun=0}
   }
   return {
+    ...summarizeBreathiness(samples,durationMs),
     durationMs,
     voicedMs,
     inTuneMs,
