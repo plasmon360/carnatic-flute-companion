@@ -8,7 +8,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, alankarExercises, isAlankar, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, defaultDifficulty, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, alankarExercises, beginnerAlankarExercises, isBeginnerAlankar, isAlankar, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, defaultDifficulty, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import CustomExerciseBuilder from './CustomExerciseBuilder.vue'
 import { readCustomExercises, saveCustomExercise, type CustomExercise } from './customExercises'
 import { useMicrophonePitch } from './useMicrophonePitch'
@@ -26,7 +26,7 @@ const practiceMode=ref<'hold'|'rhythm'|'ornament'>('hold'),rhythmActive=ref(fals
 const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
 const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
-const exerciseGroups=[{label:'Middle-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=0&&e.degrees[0]<7)},{label:'Lower-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]<0)},{label:'Upper-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=7)},{label:'Note sequences & octave transitions',items:basicExercises.filter(e=>e.degrees.length>1&&!isAlankar(e.id))},{label:'Alankars · ascending & descending',items:alankarExercises}]
+const exerciseGroups=[{label:'Middle-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=0&&e.degrees[0]<7)},{label:'Lower-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]<0)},{label:'Upper-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=7)},{label:'Note sequences & octave transitions',items:basicExercises.filter(e=>e.degrees.length>1&&!isAlankar(e.id))},{label:'Beginner alankars · Flute Sangam (20)',items:beginnerAlankarExercises},{label:'Earlier alankars (7)',items:alankarExercises}]
 const customExercises=ref(readCustomExercises(localStorage))
 const customNotice=ref('')
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
@@ -237,6 +237,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
       <label v-if="!sarali&&practiceMode==='hold'">Practice view<select v-model="gameMode" :disabled="active || previewing"><option :value="false">Standard</option><option :value="true">Kuromi’s Swara Ladder</option></select></label>
       <div class="setup-tonic"><small>My flute</small><strong>{{ sa.name }} Sa · {{ sa.frequency.toFixed(2) }} Hz</strong></div>
     </div>
+    <p v-if="!sarali&&practiceMode!=='ornament'&&isBeginnerAlankar(exercise)" class="fine"><a href="https://flutesangam.com/learn/alankaras/beginner" target="_blank" rel="noopener noreferrer">Reference: Flute Sangam beginner alankars</a> · Ascending and descending drills. Exercises 9 and 11 share the same pattern in the reference.</p>
     <CustomExerciseBuilder v-if="!sarali&&practiceMode!=='ornament'" :cards="practiceCards(raga,scale)" :disabled="active||previewing||rhythmActive||savingAudio" @save="addCustom" />
     <p v-if="customNotice" class="fine" role="status">{{ customNotice }}</p>
     <div v-if="sarali" class="exercise-panel tala-panel">
