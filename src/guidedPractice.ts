@@ -4,6 +4,23 @@ import { isCustomExercise, type CustomExercise, type CustomExerciseId } from './
 import { saraliExercises, parseSarali, type SaraliId } from './sarali.ts'
 
 export type PracticeRaga = Exclude<RagaId, 'all'|'bansuri-all'>
+/** Palta-style swara drills. Slide a small degree pattern up the octave,
+ * then mirror it down. The raga and global flute scale determine pitches. */
+function alankarDegrees(pattern:readonly number[]) {
+  const span=Math.max(...pattern)
+  const up=Array.from({length:8-span},(_,start)=>pattern.map(step=>start+step)).flat()
+  return [...up,...up.map(degree=>7-degree)]
+}
+export const alankarExercises = [
+  {id:'alankar-1',name:'Alankar 1 · Straight scale',degrees:[0,1,2,3,4,5,6,7,6,5,4,3,2,1,0]},
+  {id:'alankar-2',name:'Alankar 2 · Pairs (S R | R G)',degrees:alankarDegrees([0,1])},
+  {id:'alankar-3',name:'Alankar 3 · Triples (S R G | R G M)',degrees:alankarDegrees([0,1,2])},
+  {id:'alankar-4',name:'Alankar 4 · Four notes (S R G M)',degrees:alankarDegrees([0,1,2,3])},
+  {id:'alankar-5',name:'Alankar 5 · Skips (S G | R M)',degrees:alankarDegrees([0,2])},
+  {id:'alankar-6',name:'Alankar 6 · Return (S R S | R G R)',degrees:alankarDegrees([0,1,0])},
+  {id:'alankar-7',name:'Alankar 7 · Turn (S R G R | R G M G)',degrees:alankarDegrees([0,1,2,1])},
+] as const
+export function isAlankar(id:string) { return alankarExercises.some(e=>e.id===id) }
 export const basicExercises = [
   { id: 'lower-pa', name: 'Steady Lower Pa', degrees: [-3] },
   { id: 'lower-dha', name: 'Steady Lower Dha', degrees: [-2] },
@@ -32,6 +49,7 @@ export const basicExercises = [
   { id: 'five', name: 'Five-note ascent', degrees: [0,1,2,3,4] },
   { id: 'upper', name: 'Pa to upper Sa', degrees: [4,5,6,7,6,5,4] },
   { id: 'scale', name: 'Full scale up and down', degrees: [0,1,2,3,4,5,6,7,6,5,4,3,2,1,0] },
+  ...alankarExercises,
 ] as const
 export type ExerciseId = typeof basicExercises[number]['id'] | SaraliId | CustomExerciseId
 export const exercises = [...basicExercises, ...saraliExercises]
