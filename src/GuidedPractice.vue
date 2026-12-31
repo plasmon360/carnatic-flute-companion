@@ -8,7 +8,7 @@ import ToneButton from './ToneButton.vue'
 import { toneKey } from './tonePlayer'
 import { describeFingering, ragas, instrumentRagas, isBansuriRaga, matchFingeringPitch, fingeringCards } from './fingeringChart'
 import { saraliExercises } from './sarali'
-import { basicExercises, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, defaultDifficulty, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
+import { basicExercises, alankarExercises, isAlankar, exercises, practiceCards, targets, entryTargets, steadyNoteName, practiceSettings, holdSecondOptions, PracticeSession, difficulties, difficultyFor, defaultDifficulty, type Difficulty, readPracticeLog, savePracticeEntry, upsertPracticeEntry, isAttempt, type PracticeAttempt, type PracticeLogEntry, type ExerciseId, type PracticeRaga, type PracticeResult } from './guidedPractice'
 import CustomExerciseBuilder from './CustomExerciseBuilder.vue'
 import { readCustomExercises, saveCustomExercise, type CustomExercise } from './customExercises'
 import { useMicrophonePitch } from './useMicrophonePitch'
@@ -26,7 +26,7 @@ const practiceMode=ref<'hold'|'rhythm'|'ornament'>('hold'),rhythmActive=ref(fals
 const cameraTools=ref<InstanceType<typeof PracticeCamera>|null>(null)
 const recordReady=ref(false)
 const choices = sarali ? saraliExercises : basicExercises
-const exerciseGroups=[{label:'Middle-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=0&&e.degrees[0]<7)},{label:'Lower-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]<0)},{label:'Upper-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=7)},{label:'Note sequences & octave transitions',items:basicExercises.filter(e=>e.degrees.length>1)}]
+const exerciseGroups=[{label:'Middle-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=0&&e.degrees[0]<7)},{label:'Lower-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]<0)},{label:'Upper-register notes',items:basicExercises.filter(e=>e.degrees.length===1&&e.degrees[0]>=7)},{label:'Note sequences & octave transitions',items:basicExercises.filter(e=>e.degrees.length>1&&!isAlankar(e.id))},{label:'Alankars · ascending & descending',items:alankarExercises}]
 const customExercises=ref(readCustomExercises(localStorage))
 const customNotice=ref('')
 const log = ref<PracticeLogEntry[]>(readPracticeLog({ getItem: key => localStorage.getItem(key) }))
@@ -323,7 +323,7 @@ const seconds = (ms: number) => (ms/1000).toFixed(1) + ' s'
     <details class="scoring"><summary>How scoring works</summary><p>Note accuracy (40%): fraction of detected voiced readings within 50 cents of the requested pitch during attempts. Silence is excluded. Absolute beginner allows notes within 60 cents to pass; the stricter accuracy metric remains comparable with older sessions. Intonation (35%): average absolute pitch error during a successful hold. Stability (25%): variation in pitch during that hold. These are beginner practice estimates using equal-tempered reference pitches, not a complete assessment of Carnatic tone or gamakas.</p></details>
     </template>
     <OrnamentPractice v-else-if="practiceMode==='ornament'" :key="raga" :cards="practiceCards(raga,scale)" :scope="['ornament',bansuri?'bansuri':'carnatic',sa.frequency.toFixed(2),raga].join(':')" @active="rhythmActive=$event" @start="startRhythm" />
-    <RhythmPractice v-else-if="practiceMode==='rhythm'" :key="audioScope" :notes="rhythmNotes" :scope="audioScope+':rhythm'" :title="(exerciseName(exercise)??exercise)+' · '+sa.name" @active="rhythmActive=$event" @start="startRhythm" />
+    <RhythmPractice v-else-if="practiceMode==='rhythm'" :key="audioScope" :notes="rhythmNotes" :full-sequence="isAlankar(exercise)" :scope="audioScope+':rhythm'" :title="(exerciseName(exercise)??exercise)+' · '+sa.name" @active="rhythmActive=$event" @start="startRhythm" />
   </section>
 </template>
 <style scoped>
