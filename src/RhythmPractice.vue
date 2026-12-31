@@ -8,9 +8,9 @@ import { buildRhythmSlots,buildTeentaalSlots,rhythmFrames,scoreRhythm,teenTaalBo
 import { startRhythmClock,countInBeatOptions,defaultCountInBeats,type RhythmClock } from './rhythmClock'
 import PracticeAudioLibrary from './PracticeAudioLibrary.vue'
 import PracticeCamera from './PracticeCamera.vue'
-const props=defineProps<{notes:RhythmNote[];scope:string;title:string}>()
+const props=defineProps<{notes:RhythmNote[];scope:string;title:string;fullSequence?:boolean}>()
 const emit=defineEmits<{active:[boolean];start:[]}>()
-const bpm=ref(60),countInBeats=ref(defaultCountInBeats),subdivision=ref(1),repetitions=ref(3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>('teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
+const bpm=ref(60),countInBeats=ref(defaultCountInBeats),subdivision=ref(1),repetitions=ref(props.fullSequence?1:3),cycles=ref(1),cycle=ref<'teentaal'|'metronome'>(props.fullSequence?'metronome':'teentaal'),volume=ref(60),pitchTolerance=ref(difficultyFor(defaultDifficulty).cents),latency=ref(0)
 const preparing=ref(false),saving=ref(false),analyzeProgress=ref(0),notice=ref(''),revision=ref(0),now=ref(0),startAt=ref<number|null>(null),countInAt=ref<number|null>(null),latest=ref<number|null>(null)
 const camera=ref<InstanceType<typeof PracticeCamera>|null>(null),videoSaving=ref(false)
 const plan=computed(()=>cycle.value==='teentaal'?buildTeentaalSlots(props.notes,cycles.value,bpm.value,subdivision.value,0):buildRhythmSlots(props.notes,repetitions.value,bpm.value,subdivision.value,0))
@@ -142,6 +142,7 @@ const pitchError=computed(()=>current.value&&latest.value!==null?1200*Math.log2(
       <div class="head"><span role="status">{{ status }}</span><button v-if="active" type="button" @click="end">Stop &amp; save</button><button v-else type="button" :disabled="saving||preparing||videoSaving||!notes.length" @click="begin">Start rhythm practice</button></div>
     </div>
     <details><summary>Timing calibration (optional)</summary><label>Subtract estimated device delay (ms)<input type="number" v-model.number="latency" min="-300" max="500" step="10" :disabled="active||saving||preparing"></label><p>Keep at 0 unless you've measured a consistent recording delay. The timing score is an estimate, not a calibrated measurement.</p></details>
+    <p v-if="fullSequence&&cycle==='teentaal'" class="hint">For the full alankar, select enough cycles to include all {{ notes.length }} notes, or use Metronome to play the entire sequence exactly.</p>
     <p v-if="cycle==='teentaal'" class="hint">The exercise repeats to fill every 16-beat cycle. The final note ends at the session boundary.</p>
     <p class="hint">Use headphones for the synthesized beat guide (not a recorded tabla). Play each new note on its highlighted beat, including a brief articulation for repeated notes. Audio is recorded automatically for timing analysis and stays on this device.</p>
     <PracticeCamera ref="camera" :active="active" :title="title+' · rhythm'" @record-busy="videoSaving=$event"/>
