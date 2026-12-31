@@ -6,8 +6,8 @@ import LongNoteSessionHistory from './LongNoteSessionHistory.vue'
 import { evaluateHold } from './longNoteScore'
 import { recordSessionAudio, saveSession, type PracticeSession } from './longNoteSessions'
 import { scalePitch, type FluteScale } from './fluteScale'
-import { useMicrophonePitch } from './useMicrophonePitch'
-import { summarizeLongNote, inTuneCents, maxFrameGapMs, type LongNoteSample } from './longNote'
+import { useMicrophonePitch, useSiteMicrophone, type MicrophoneFrame } from './useMicrophonePitch'
+import { summarizeLongNote, formatBreathiness, inTuneCents, maxFrameGapMs, type LongNoteSample } from './longNote'
 
 import { LongNoteSeries, type HoldPhase, type HoldAttempt } from './longNoteRepeat'
 
@@ -25,6 +25,9 @@ const samples = ref<LongNoteSample[]>([])
 const elapsed = ref(0)
 const finished = ref(false)
 let series: LongNoteSeries | null = null
+const mic=useSiteMicrophone()
+let releaseTone:(()=>void)|null=null
+function releaseToneAnalysis(){releaseTone?.();releaseTone=null}
 let draft:PracticeSession|null=null
 let recorder:ReturnType<typeof recordSessionAudio>|null=null
 const recordAudio=ref(true)
@@ -115,21 +118,23 @@ function sync() {
 function finish(now=performance.now()) {
   series?.stop(now)
   sync()
+  releaseToneAnalysis()
   stop()
   void persist()
 }
-function onSample(frequency:number|null,now:number,dbfs:number) {
+function onSample(frequency:number|null,now:number,dbfs:number,frame?:MicrophoneFrame) {
   const cents=frequency && Number.isFinite(frequency) && frequency>0
     ? 1200*Math.log2(frequency/target.value.frequency) : null
   if (!series) return
-  series.sample(cents,now,dbfs)
+  series.sample(cents,now,dbfs,frame?.clipped?null:frame?.hnr??null)
   sync()
-  if (series.phase==='done') {stop();void persist()}
+  if (series.phase==='done') {releaseToneAnalysis();stop();void persist()}
 }
 const {state,message,start,stop,frequency}=useMicrophonePitch(()=>emit('start'),false,onSample,onListening)
 function reset() {
   if(draft) finish()
   series=null
+  releaseToneAnalysis()
   stop()
   samples.value=[]
   attempts.value=[]
@@ -144,6 +149,7 @@ function begin() {
   saveMessage.value=''
   draft={id:crypto.randomUUID(),startedAt:Date.now(),endedAt:0,instrument:props.bansuri?'Bansuri':'Carnatic flute',note:target.value.name,frequency:target.value.frequency,targetMs:goal.value*1000,repetitions:repetitions.value,attempts:[],audio:null}
   series=new LongNoteSeries(goal.value*1000,repetitions.value,attempt=>draft?.attempts.push(attempt))
+  releaseTone=mic.requestToneAnalysis()
   void start()
 }
 watch(goal,v=>{ if ((v===5||v===6||v===10)&&repetitions.value===1) repetitions.value=5 })
@@ -151,11 +157,12 @@ watch([offset,goal,repetitions,()=>props.scale],reset)
 watch(state,value=>{
   if((value==='error'||value==='idle')&&series&&series.phase!=='done') {
     series.stop(performance.now())
+    releaseToneAnalysis()
     sync()
     void persist()
   }
 })
-onBeforeUnmount(()=>{if(draft)finish()})
+onBeforeUnmount(()=>{if(draft)finish();releaseToneAnalysis()})
 const currentCents = computed(()=>frequency.value===null?null:1200*Math.log2(frequency.value/target.value.frequency))
 const status=computed(()=>{
   if (state.value==='error') return message.value
@@ -202,7 +209,9 @@ const status=computed(()=>{
       <article><span>Pitch variation</span><strong>{{ format(stats.pitchSdCents,'¢') }}</strong><small>Lower is steadier (SD)</small></article>
       <article><span>Level variation</span><strong>{{ format(stats.levelSdDb,' dB') }}</strong><small>Lower is steadier (SD)</small></article>
       <article><span>Longest in tune</span><strong>{{ (stats.longestInTuneMs/1000).toFixed(1) }} s</strong><small>Within ±{{ inTuneCents }}¢</small></article>
+      <article><span>Breathiness estimate</span><strong>{{ formatBreathiness(stats.breathinessPercent) }}</strong><small>{{ stats.hnr===null?'Needs more usable tone':'Lower is clearer · HNR '+stats.hnr.toFixed(1)+' dB' }}</small></article>
     </div>
+    <p v-if="haveData" class="long-hint">Breathiness estimates the non-periodic sound energy during the note, excluding the attack, release and clipped frames. Lower usually means less hiss. Pitch changes, room noise and microphone processing can affect it; compare the same note with the same microphone setup. It is not a percentage of the air you blow.</p>
     <div class="plot">
       <div class="plot-heading"><h2>Pitch and amplitude vs. time</h2><small>{{ selected ? 'Repetition '+selected.id+' · ' : '' }}Average pitch error: {{ signed(stats.pitchMeanCents) }}</small></div>
       <div class="legend"><span class="pitch-key">Pitch error (left)</span><span class="level-key">Amplitude (right)</span><span class="band-key">In tune ±25¢</span></div>
@@ -236,7 +245,7 @@ const status=computed(()=>{
     <div v-if="attempts.length" class="history">
       <div class="plot-heading"><h2>Repetitions</h2><small>{{ live ? 'Review available after ending the session' : 'Select a repetition to review its chart' }} · Last {{ attempts.length }} shown</small></div>
       <button v-for="attempt in attempts" :key="attempt.id" type="button" :disabled="live" :class="{chosen: viewId===attempt.id || (viewId===null && !capturing && attempt.id===attempts.at(-1)?.id)}" @click="viewId=attempt.id">
-        <strong>#{{ attempt.id }}</strong><span>{{ (attempt.durationMs/1000).toFixed(1) }} s{{ attempt.complete?'':' · Partial' }}</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).pitchSdCents,'¢') }} pitch SD</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).levelSdDb,' dB') }} level SD</span><span><strong>{{ evaluateHold(attempt.samples,attempt.durationMs,goal*1000).score }}</strong>/100</span>
+        <strong>#{{ attempt.id }}</strong><span>{{ (attempt.durationMs/1000).toFixed(1) }} s{{ attempt.complete?'':' · Partial' }}</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).pitchSdCents,'¢') }} pitch SD</span><span>{{ format(summarizeLongNote(attempt.samples,attempt.durationMs).levelSdDb,' dB') }} level SD</span><span>{{ formatBreathiness(summarizeLongNote(attempt.samples,attempt.durationMs).breathinessPercent) }} breathiness</span><span><strong>{{ evaluateHold(attempt.samples,attempt.durationMs,goal*1000).score }}</strong>/100</span>
       </button>
     </div>
     <LongNoteSessionHistory :revision="revision" :live="live||saving" />
@@ -258,7 +267,7 @@ const status=computed(()=>{
 .record-status strong{font-variant-numeric:tabular-nums;white-space:nowrap}
 .record-status progress{width:100%;grid-column:1/-1;accent-color:var(--teal);height:10px}
 .warning{color:#a52b23}
-.readouts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.readouts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .readouts article{display:grid;gap:6px;background:#f5f8f7;border:1px solid #e2ebe8;border-radius:8px;padding:12px;min-width:0}
 .readouts span,.readouts small{font-size:13px;color:var(--muted)}
 .readouts strong{font-size:clamp(20px,3vw,26px);color:var(--teal);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -269,7 +278,7 @@ const status=computed(()=>{
 .plot svg{width:100%;display:block;overflow:visible;font-size:12px;fill:#536c66;margin:8px 0}
 .legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;margin-top:9px;color:#405a56}.legend span{display:flex;align-items:center;gap:6px}.legend span:before{content:'';width:18px;height:3px;border-radius:2px;background:#126c60}.legend .level-key:before{background:#526ea6}.legend .band-key:before{height:10px;background:#dceee6;border:1px solid #a8cdbc}
 .history{display:grid;gap:6px}.history h2{font-size:17px;margin:0;color:#243c38}.history small{color:var(--muted);font-size:12px}.history button{display:grid;grid-template-columns:36px 1fr 1fr 1fr;gap:8px;align-items:center;text-align:left;padding:10px;border:1px solid var(--line);background:white;border-radius:6px;font:inherit;font-size:13px;color:#345751}.history button.chosen{border-color:var(--teal);background:#f1f8f5}.history button:disabled{cursor:default}
-.record-options{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--muted)}.record-options label{display:flex;align-items:center;gap:7px}.record-options input{accent-color:var(--teal)}.recording-label{color:#a52b23}.quality{display:grid;grid-template-columns:135px 1fr;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f5f8f7}.quality-main{display:grid;align-content:center;gap:4px}.quality-main span{font-size:12px;color:var(--muted)}.quality-main strong{font-size:36px;color:var(--teal);line-height:1.1}.quality-main small{font-size:15px;color:var(--muted)}.quality-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.quality-breakdown label{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:12px;color:#405a56}.quality-breakdown progress{grid-column:1/-1;width:100%;height:7px;accent-color:var(--teal)}.quality details{grid-column:1/-1;font-size:12px;color:var(--muted)}.quality details p{margin:7px 0 0;line-height:1.5}.history button{grid-template-columns:36px 1fr 1fr 1fr 56px}.long-button:disabled{opacity:.6}@media(max-width:480px){.quality{grid-template-columns:1fr}.history button{grid-template-columns:30px 1fr 1fr;gap:5px}}
+.record-options{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--muted)}.record-options label{display:flex;align-items:center;gap:7px}.record-options input{accent-color:var(--teal)}.recording-label{color:#a52b23}.quality{display:grid;grid-template-columns:135px 1fr;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f5f8f7}.quality-main{display:grid;align-content:center;gap:4px}.quality-main span{font-size:12px;color:var(--muted)}.quality-main strong{font-size:36px;color:var(--teal);line-height:1.1}.quality-main small{font-size:15px;color:var(--muted)}.quality-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}.quality-breakdown label{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:12px;color:#405a56}.quality-breakdown progress{grid-column:1/-1;width:100%;height:7px;accent-color:var(--teal)}.quality details{grid-column:1/-1;font-size:12px;color:var(--muted)}.quality details p{margin:7px 0 0;line-height:1.5}.history button{grid-template-columns:36px repeat(4,minmax(0,1fr)) 56px}.long-button:disabled{opacity:.6}@media(max-width:480px){.quality{grid-template-columns:1fr}.history button{grid-template-columns:30px 1fr 1fr;gap:5px}}
 .summary{display:flex;flex-wrap:wrap;gap:12px 22px;font-size:14px;color:var(--muted)}
 .summary strong{color:var(--teal)}
 @media(max-width:670px){.long-note{padding:12px;gap:14px}.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.plot{padding:8px}.plot svg{font-size:16px}.long-button{margin-left:0}.long-toolbar label{flex:1;min-width:125px}}
