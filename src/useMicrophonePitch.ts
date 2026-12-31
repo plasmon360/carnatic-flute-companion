@@ -88,15 +88,15 @@ export function createMicrophonePitch(onStart: () => void) {
         const estimate = tracker.sample(samples, localContext.sampleRate, performance.now()/1000)
         // RMS level of the same microphone frame, excluding DC offset.
         let mean = 0
-        let power = 0, peak=0
-        for (const value of samples) { mean += value; power += value * value; peak=Math.max(peak,Math.abs(value)) }
+        let power = 0, samplePeak=0
+        for (const value of samples) { mean += value; power += value * value; samplePeak=Math.max(samplePeak,Math.abs(value)) }
         mean /= samples.length
         const rms = Math.sqrt(Math.max(0, power / samples.length - mean * mean))
         const levelDbfs = Math.max(-90, 20 * Math.log10(Math.max(rms, 1e-9)))
         if (!estimate) {
           recent = []
           frequency.value = null
-          frame.value = { frequency: null, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:null,clipped:peak>=.99}:{}) }
+          frame.value = { frequency: null, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:null,clipped:samplePeak>=.99}:{}) }
           return
         }
         const last = recent.at(-1)
@@ -105,7 +105,7 @@ export function createMicrophonePitch(onStart: () => void) {
         if (recent.length > 3) recent.shift()
         const sorted = [...recent].sort((a, b) => a - b)
         frequency.value = sorted[Math.floor(sorted.length / 2)]
-        frame.value = { frequency: estimate.frequency, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:estimateToneHnr(samples,localContext.sampleRate,estimate.frequency),clipped:peak>=.99}:{}) }
+        frame.value = { frequency: estimate.frequency, timestamp: performance.now(), levelDbfs, ...(toneUsers?{hnr:estimateToneHnr(samples,localContext.sampleRate,estimate.frequency),clipped:samplePeak>=.99}:{}) }
         if (id !== session) return
         // Keep the last stable reading available after the note ends.
         if (diagnosticsUsers === 0 || recent.length < 3) return
