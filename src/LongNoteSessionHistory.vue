@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { listSessions, deleteSession, type PracticeSession } from './longNoteSessions'
 import { sessionAnalytics } from './longNoteScore'
+import { formatBreathiness } from './longNote'
 import RecordingReview from './RecordingReview.vue'
 import LongNoteProgress from './LongNoteProgress.vue'
 
@@ -56,10 +57,10 @@ async function remove(){
         <RecordingReview v-if="selected.audio&&!live" :key="selected.id" :audio="selected.audio" title="Long-note session recording" />
         <p v-else-if="!live">No audio recording for this session.</p>
         <div class="table-scroll"><table>
-          <thead><tr><th>Hold</th><th>Score</th><th>In tune</th><th>Pitch SD</th><th>Level SD</th><th>Coverage</th></tr></thead>
-          <tbody><tr v-for="row in details.rows" :key="row.id"><td>{{ row.id }}{{row.complete?'':' (partial)'}}</td><td><strong>{{ row.score }}</strong></td><td>{{ row.accuracy.toFixed(0) }}%</td><td>{{ fmt(row.pitchSdCents,'¢') }}</td><td>{{ fmt(row.levelSdDb,' dB') }}</td><td>{{ row.coverage.toFixed(0) }}%</td></tr></tbody>
+          <thead><tr><th>Hold</th><th>Score</th><th>In tune</th><th>Pitch SD</th><th>Level SD</th><th>Breathiness</th><th>Coverage</th></tr></thead>
+          <tbody><tr v-for="row in details.rows" :key="row.id"><td>{{ row.id }}{{row.complete?'':' (partial)'}}</td><td><strong>{{ row.score }}</strong></td><td>{{ row.accuracy.toFixed(0) }}%</td><td>{{ fmt(row.pitchSdCents,'¢') }}</td><td>{{ fmt(row.levelSdDb,' dB') }}</td><td>{{ formatBreathiness(row.breathinessPercent) }}</td><td>{{ row.coverage.toFixed(0) }}%</td></tr></tbody>
         </table></div>
-        <p>Session averages use completed holds only. In-tune percentage here measures detected pitch; coverage measures the full intended duration.</p>
+        <p>Session averages use completed holds only. In-tune percentage here measures detected pitch; coverage measures the full intended duration. Breathiness is estimated non-periodic energy (lower is clearer); older recordings or insufficient usable measurements show —.</p>
         <button type="button" :disabled="live" @click="remove">Delete selected session</button>
       </template>
     </template>
